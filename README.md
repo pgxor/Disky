@@ -1,65 +1,226 @@
+<div align="center">
+
 # Disky
 
-A fast, beautiful disk space analyzer and cleaner for Windows, written in pure Rust.
+**See where your disk space went, in seconds.**
 
-Disky reads your drive's NTFS file table directly, so it scans a whole disk in
-seconds, then draws it as a colourful map you can click into.
+A fast, beautiful disk space analyzer for Windows, written in pure Rust.
+Disky reads your drive's NTFS file table directly, scans a whole disk in a few
+seconds and draws it as a colourful map you can click into, while using less
+memory than a browser tab.
+
+[![License: GPL v3](https://img.shields.io/badge/license-GPL--3.0-6D4AFF.svg)](LICENSE)
+![Platform: Windows 10 | 11](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-2563EB.svg)
+![Rust 2024](https://img.shields.io/badge/rust-2024%20edition-B45309.svg)
+![UI: Slint](https://img.shields.io/badge/UI-Slint-0F766E.svg)
+
+![Disky's Disk Map: a folder table next to a nested, colour-coded treemap of drive C:](docs/screenshots/disk-map.png)
+
+</div>
+
+## Highlights
+
+| | |
+|---|---|
+| ⚡ **Seconds, not minutes** | 892,247 files and 158,668 folders (113 GB) scanned in **4.9 s** on a laptop SSD. |
+| 🪶 **Tiny footprint** | About **14 MB** in Task Manager after a full scan of a million files. The whole app is one ~11 MB `.exe`. |
+| 🗺️ **A map you can explore** | A squarified treemap nested three levels deep. Click any folder to zoom in, Backspace to come back out. |
+| 🎨 **Four ways to colour it** | By top-level folder, by size, by age, or by file kind. |
+| 🔍 **Instant search** | Type two letters to search every file and folder name on the drive. |
+| 🔒 **Read-only** | Disky only reads your drives. It never changes or deletes anything. |
 
 ## Features
 
-- **Disk Map**: a squarified treemap of the whole drive next to a sortable folder
-  table. Colour by folder, size, age or file kind. Click a folder to zoom in,
-  Backspace to go back up.
-- **Fast NTFS scanning**: reads the Master File Table in large sequential blocks
-  instead of asking Windows about one folder at a time. Other file systems (exFAT,
-  FAT32, ReFS) are scanned with a parallel folder walk.
-- **Low memory**: every file is one fixed 48-byte record in a flat array, with all
-  names in one shared buffer. About 70 MB holds a million files.
-- **Search** across every file and folder name on the drive.
-- **Show in Explorer** for anything you select.
+### Disk Map
+- **Treemap and table side by side.** Folders are drawn as boxes with their contents inside, and the table lists the current folder's items by size, share and file count. Click a row to highlight it on the map, double-click a folder to open it.
+- **Zoom anywhere.** Click a folder box to zoom in, use the breadcrumb path to jump back to any level, or press Backspace to go up one.
+- **Depth control.** Choose how many folder levels are nested inside each other (1–6).
+- **Colour modes:**
+  - **Folder**: every top-level folder gets its own colour family, so you can follow it as you zoom.
+  - **Size heat**: the bigger an item's share, the hotter its colour.
+  - **Age**: from "this week" to "older than three years", based on the last time anything inside changed.
+  - **Kind**: video, images, audio, documents, archives, apps, disk images and data.
+- **Small items stay readable.** Thousands of tiny files are merged into one grey "N small items" tile instead of becoming an unreadable mosaic.
+- **Show in Explorer** opens the selected file or folder in File Explorer.
 
-On the roadmap: Largest Files, Forgotten Files, Duplicates, History, Junk Sweeper,
-Move to Another Disk.
+### Room for the map
+- **Collapsible sidebar** that shrinks to a slim strip of icons.
+- **Hideable summary cards** for used space, free space, file count and scan time.
+- **Full map mode** (button or <kbd>F</kbd>) hides everything except the map.
 
-## Administrator rights
+### Drives
+- Every fixed and removable drive is listed with its used and free space.
+- NTFS drives use the fast file table scan. exFAT, FAT32 and ReFS drives are scanned with a parallel folder walk on every CPU core.
 
-Disky always runs as administrator. Reading the file table directly needs it, and
-Windows asks for permission (UAC) each time Disky starts. Disky only reads your
-drives; it doesn't change anything.
+## Keyboard shortcuts
 
-## Building
+| Key | Action |
+|---|---|
+| <kbd>Backspace</kbd> | Go up one folder |
+| <kbd>F</kbd> or <kbd>F11</kbd> | Toggle full map mode |
+| <kbd>Esc</kbd> | Leave full map mode |
+| Click | Zoom into a folder, or select a file |
+| Double-click a table row | Open that folder |
 
-You need Windows 10 or 11, [Rust](https://rustup.rs) (stable, MSVC toolchain) and
-the Visual Studio Build Tools with the C++ workload.
+## Download
+
+Get `disky-app.exe` from the [Releases](../../releases) page and run it. There's
+nothing to install.
+
+Windows asks for administrator permission every time Disky starts (see
+[why](#why-does-disky-need-administrator-rights)).
+
+## Building from source
+
+**You need:** Windows 10 or 11, [Rust](https://rustup.rs) stable with the MSVC
+toolchain (1.85 or newer, for the 2024 edition), and the Visual Studio Build
+Tools with the "Desktop development with C++" workload.
 
 ```powershell
+git clone https://github.com/your-name/disky.git
+cd disky
 cargo build --release
 ```
 
 The app is `target\release\disky-app.exe`. Because it requires administrator
-rights, `cargo run` only works from a terminal opened with **Run as administrator**.
-Otherwise, start the `.exe` directly and accept the UAC prompt.
+rights, `cargo run` only works from a terminal opened with **Run as
+administrator**. Otherwise, start the `.exe` directly and accept the prompt.
 
-Engine tests and a command-line scan:
+Tests and a command-line scan of the engine on its own:
 
 ```powershell
 cargo test -p disky-core
-cargo run --release -p disky-core --example scan -- C   # administrator terminal
+cargo run --release -p disky-core --example scan -- C    # administrator terminal
 ```
+
+## How it works
+
+### Reading the file table directly
+Most disk analyzers ask Windows for the contents of each folder, one at a time:
+hundreds of thousands of system calls. On NTFS, Disky opens the volume itself
+and reads its **Master File Table** (the index of every file on the drive) in
+large sequential blocks. A reader thread streams the table while the parser
+decodes each record's name, parent folder, timestamps and data runs. The
+fastest Windows disk tools use the same technique, and it's why Disky needs
+administrator rights.
+
+Size on disk is measured by adding up the clusters each file really occupies,
+so compressed files, sparse files and cloud placeholders are counted correctly.
+NTFS's own bookkeeping files (`$MFT`, `$LogFile`…) are shown at the root,
+because they really do use space.
+
+### A memory model built for millions of files
+- Every file and folder is one fixed **48-byte record** in a single flat array,
+  with all names in one shared buffer. There are no per-file heap
+  allocations, pointers or objects.
+- After the scan, both arrays are moved into a **memory-mapped temporary file**.
+  Windows keeps them in its file cache, where they stay fast to read but don't
+  count as Disky's private memory. Windows can drop them under memory pressure
+  without writing to the page file. The file is opened with
+  `FILE_FLAG_DELETE_ON_CLOSE`, so it disappears when Disky exits, even after a
+  crash.
+- The UI uses Slint's **CPU software renderer**. The OpenGL renderer loads the
+  graphics driver into the process, which cost about 180 MB on its own.
+
+| Measured on the same machine | Task Manager memory |
+|---|---|
+| First build (GPU renderer, data in memory) | ~240 MB |
+| Software renderer | ~88 MB |
+| Software renderer + mapped file data | **~14 MB** |
+
+### Only draw what you can see
+The treemap (a squarified layout) is computed only for the current zoom level
+and depth. Items too small to see are merged, and a view never holds more than
+1,500 tiles, however many million files the drive has.
 
 ## Project layout
 
-| Path | What it is |
-|---|---|
-| `crates/disky-core` | The engine: MFT reader, folder walker, file tree, treemap layout. No UI code. |
-| `crates/disky-app` | The Windows app: Slint UI (`ui/app.slint`) and the glue code. |
+```
+disky/
+├─ crates/
+│  ├─ disky-core/        The engine. No UI code.
+│  │  ├─ src/mft.rs      NTFS Master File Table reader
+│  │  ├─ src/walk.rs     Parallel folder walker (non-NTFS drives)
+│  │  ├─ src/tree.rs     Flat 48-byte-per-file tree
+│  │  ├─ src/mapped.rs   Memory-mapped, self-deleting temp file
+│  │  ├─ src/treemap.rs  Squarified treemap layout
+│  │  ├─ src/volumes.rs  Drive list, sizes and file systems
+│  │  └─ examples/scan.rs  Command-line scan and memory report
+│  └─ disky-app/         The Windows app
+│     ├─ ui/app.slint    The whole interface, in Slint
+│     ├─ src/main.rs     Connects the UI to the engine
+│     ├─ src/colors.rs   Colour families and colour modes
+│     └─ build.rs        Compiles the UI and embeds the admin manifest
+└─ docs/
+   ├─ screenshots/
+   └─ design/disk-map-design.html   The original HTML design mock-up
+```
 
-## Built with
+## Design
 
-- [Slint](https://slint.dev) for the user interface (used under the GPLv3)
-- [rayon](https://github.com/rayon-rs/rayon) for parallel folder walking
-- [windows-sys](https://github.com/microsoft/windows-rs) for Windows APIs
+Disky's look started as an HTML mock-up:
+[`docs/design/disk-map-design.html`](docs/design/disk-map-design.html). Open it
+in any browser. The app recreates it in Slint, with a few principles:
+
+- **Light and calm around the edges, vivid in the middle.** White panels on a soft
+  grey-violet background, so the map's colours carry the screen.
+- **One colour family per top-level folder**, with pale tints for folder boxes
+  and strong shades for their contents, so you can follow a folder as you zoom.
+- **Readable on every tile.** Text colour is picked from each tile's brightness,
+  and all folder, age and kind colours pass WCAG AA contrast (4.5 : 1 or better)
+  with white text.
+- **Compact by default**, with the sidebar, cards and table all able to step
+  aside for the map.
+
+## Roadmap
+
+- [x] Disk Map: treemap, table, colour modes, depth, search
+- [x] NTFS Master File Table scanner, parallel walker for other file systems
+- [x] Collapsible sidebar, hideable cards, full map mode
+- [ ] **Largest Files**: the biggest files on the drive in one list
+- [ ] **Forgotten Files**: big files nobody has opened in months or years
+- [ ] **Duplicates**: identical files found by content (size, then a quick hash, then a full hash)
+- [ ] **Junk Sweeper**: temp files, caches, logs, Windows Update leftovers, `node_modules`, with previews and Recycle Bin safety
+- [ ] **Move to Another Disk**: move big folders and leave a link so apps keep working
+- [ ] **History**: what grew, and when
+- [ ] Dark theme
+- [ ] Live updates from the NTFS change journal, without rescanning
+
+## FAQ
+
+### Why does Disky need administrator rights?
+Reading the Master File Table means opening the volume directly, which Windows
+only allows administrators to do. That's what makes the scan take seconds
+instead of minutes. Disky opens volumes **read-only** and never writes to them.
+
+### What are `$MFT`, `$LogFile`, `$Secure` and the other `$` items?
+They're NTFS's own system files, normally hidden in Explorer. They genuinely
+use disk space (the file table itself, the journal, security descriptors), so
+Disky shows them. You can't and shouldn't delete them.
+
+### What's the grey "N small items" tile?
+Items too small to draw individually, merged into one tile. Click it to zoom
+into the folder they belong to and see them properly. `C:\Windows\WinSxS`, for
+example, holds tens of thousands of small folders.
+
+### Does Disky upload or collect anything?
+No. Disky makes no network connections at all.
+
+## Contributing
+
+Issues and pull requests are welcome. Before you open a pull request, please run:
+
+```powershell
+cargo fmt --all
+cargo clippy --all-targets
+cargo test
+```
 
 ## License
 
-GPL-3.0-or-later.
+Disky is free software, released under the
+[GNU General Public License v3.0 or later](LICENSE).
+
+Built with [Slint](https://slint.dev) (used under the GPLv3),
+[rayon](https://github.com/rayon-rs/rayon) and
+[windows-sys](https://github.com/microsoft/windows-rs).

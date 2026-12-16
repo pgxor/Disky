@@ -1,4 +1,4 @@
-// No console window in release builds.
+﻿// No console window in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod admin;
@@ -81,7 +81,9 @@ fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
 }
 
 fn now_unix() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
 }
 
 fn main() -> Result<(), slint::PlatformError> {
@@ -95,10 +97,17 @@ fn main() -> Result<(), slint::PlatformError> {
 
     let ui = AppWindow::new()?;
 
-    let system_drive = std::env::var("SystemDrive").ok().and_then(|s| s.chars().next()).unwrap_or('C');
+    let system_drive = std::env::var("SystemDrive")
+        .ok()
+        .and_then(|s| s.chars().next())
+        .unwrap_or('C');
     with_app(|a| {
         a.volumes = volumes::list();
-        a.vol = a.volumes.iter().position(|v| v.letter == system_drive).unwrap_or(0);
+        a.vol = a
+            .volumes
+            .iter()
+            .position(|v| v.letter == system_drive)
+            .unwrap_or(0);
         refresh_volumes(&ui, a);
         refresh_view(&ui, a);
     });
@@ -272,17 +281,23 @@ fn wire_callbacks(ui: &AppWindow) {
             }
             let path = with_volume_root(t.path(a.selected));
             use std::os::windows::process::CommandExt;
-            let _ = std::process::Command::new("explorer.exe").raw_arg(format!("/select,\"{path}\"")).spawn();
+            let _ = std::process::Command::new("explorer.exe")
+                .raw_arg(format!("/select,\"{path}\""))
+                .spawn();
         });
     });
 }
 
 /// "C:" + "\Users" style paths start with the drive; make sure the root is "C:\".
 fn with_volume_root(p: String) -> String {
-    if p.len() == 2 && p.ends_with(':') { p + "\\" } else { p }
+    if p.len() == 2 && p.ends_with(':') {
+        p + "\\"
+    } else {
+        p
+    }
 }
 
-// ── Scanning ────────────────────────────────────────────────────────────
+// â”€â”€ Scanning â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 fn start_scan(ui: &AppWindow) {
     let Some(vol) = with_app(|a| {
@@ -304,9 +319,9 @@ fn start_scan(ui: &AppWindow) {
     ui.set_scanning(true);
     ui.set_progress(0.0);
     ui.set_progress_text(SharedString::from(if ntfs {
-        format!("Reading the file table of {}…", vol.title())
+        format!("Reading the file table of {}â€¦", vol.title())
     } else {
-        format!("Scanning {}…", vol.title())
+        format!("Scanning {}â€¦", vol.title())
     }));
     ui.set_banner_text(SharedString::new());
     ui.set_rows(model(Vec::new()));
@@ -334,11 +349,29 @@ fn start_scan(ui: &AppWindow) {
                     note = format!(
                         "Couldn't read the file table directly ({e}), so Disky walked the folders instead. Results are complete but the scan was slower."
                     );
-                    (walk::scan(vol.root().as_ref(), &root_name, vol.cluster, vol.used(), &progress), "folder walk")
+                    (
+                        walk::scan(
+                            vol.root().as_ref(),
+                            &root_name,
+                            vol.cluster,
+                            vol.used(),
+                            &progress,
+                        ),
+                        "folder walk",
+                    )
                 }
             }
         } else {
-            (walk::scan(vol.root().as_ref(), &root_name, vol.cluster, vol.used(), &progress), "folder walk")
+            (
+                walk::scan(
+                    vol.root().as_ref(),
+                    &root_name,
+                    vol.cluster,
+                    vol.used(),
+                    &progress,
+                ),
+                "folder walk",
+            )
         };
         let mut tree = tree;
         // Move the file data out of private memory into a mapped temp file.
@@ -365,7 +398,7 @@ fn start_scan(ui: &AppWindow) {
     });
 }
 
-// ── Refreshing the UI from state ────────────────────────────────────────
+// â”€â”€ Refreshing the UI from state â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 fn refresh_volumes(ui: &AppWindow, a: &App) {
     let items: Vec<VolumeItem> = a
@@ -373,14 +406,23 @@ fn refresh_volumes(ui: &AppWindow, a: &App) {
         .iter()
         .enumerate()
         .map(|(i, v)| {
-            let used = if v.total > 0 { v.used() as f32 / v.total as f32 } else { 0.0 };
+            let used = if v.total > 0 {
+                v.used() as f32 / v.total as f32
+            } else {
+                0.0
+            };
             VolumeItem {
                 title: v.title().into(),
-                subtitle: format!("{} free of {}", units::size(v.free), units::size(v.total)).into(),
+                subtitle: format!("{} free of {}", units::size(v.free), units::size(v.total))
+                    .into(),
                 used,
                 selected: i == a.vol,
                 removable: v.removable,
-                bar: if used > 0.9 { hex(0xE11D48) } else { hex(0x7C5CFF) },
+                bar: if used > 0.9 {
+                    hex(0xE11D48)
+                } else {
+                    hex(0x7C5CFF)
+                },
             }
         })
         .collect();
@@ -419,22 +461,40 @@ fn refresh_header(ui: &AppWindow, a: &App) {
     let mut crumbs: Vec<Crumb> = Vec::new();
     if let (Some(t), Some(v)) = (&a.tree, vol) {
         let chain = t.ancestors(a.view);
-        let name = |n: u32| if n == ROOT { v.title() } else { t.name(n).to_string() };
+        let name = |n: u32| {
+            if n == ROOT {
+                v.title()
+            } else {
+                t.name(n).to_string()
+            }
+        };
         let last = chain.len() - 1;
         for (i, &n) in chain.iter().enumerate() {
             // Long paths: keep the drive and the last three folders.
             if chain.len() > 5 && i > 0 && i < chain.len() - 3 {
                 if i == 1 {
-                    crumbs.push(Crumb { node: chain[chain.len() - 4] as i32, name: "…".into(), last: false });
+                    crumbs.push(Crumb {
+                        node: chain[chain.len() - 4] as i32,
+                        name: "â€¦".into(),
+                        last: false,
+                    });
                 }
                 continue;
             }
-            crumbs.push(Crumb { node: n as i32, name: name(n).into(), last: i == last });
+            crumbs.push(Crumb {
+                node: n as i32,
+                name: name(n).into(),
+                last: i == last,
+            });
         }
         ui.set_can_go_up(a.view != ROOT);
     } else {
         if let Some(v) = vol {
-            crumbs.push(Crumb { node: ROOT as i32, name: v.title().into(), last: true });
+            crumbs.push(Crumb {
+                node: ROOT as i32,
+                name: v.title().into(),
+                last: true,
+            });
         }
         ui.set_can_go_up(false);
     }
@@ -443,10 +503,18 @@ fn refresh_header(ui: &AppWindow, a: &App) {
     if let Some(v) = vol {
         ui.set_used_value(units::size(v.used()).into());
         ui.set_used_of(format!("of {}", units::size(v.total)).into());
-        ui.set_used_frac(if v.total > 0 { v.used() as f32 / v.total as f32 } else { 0.0 });
+        ui.set_used_frac(if v.total > 0 {
+            v.used() as f32 / v.total as f32
+        } else {
+            0.0
+        });
         ui.set_free_value(units::size(v.free).into());
-        let free_pct = if v.total > 0 { v.free as f64 / v.total as f64 } else { 0.0 };
-        ui.set_free_sub(format!("{} of the drive · {}", units::pct(free_pct), v.fs).into());
+        let free_pct = if v.total > 0 {
+            v.free as f64 / v.total as f64
+        } else {
+            0.0
+        };
+        ui.set_free_sub(format!("{} of the drive Â· {}", units::pct(free_pct), v.fs).into());
     }
     match &a.tree {
         Some(t) => {
@@ -456,9 +524,9 @@ fn refresh_header(ui: &AppWindow, a: &App) {
             ui.set_scan_sub(format!("Read with the {}", a.method).into());
         }
         None => {
-            ui.set_items_value("—".into());
-            ui.set_items_sub("Scanning…".into());
-            ui.set_scan_value("—".into());
+            ui.set_items_value("â€”".into());
+            ui.set_items_sub("Scanningâ€¦".into());
+            ui.set_scan_value("â€”".into());
             ui.set_scan_sub(SharedString::new());
         }
     }
@@ -511,7 +579,12 @@ fn refresh_rows(ui: &AppWindow, a: &App) {
         Some(h) => h.clone(),
         None => t.sorted_children(a.view),
     };
-    let whole = if searching { t.node(ROOT).size } else { t.node(a.view).size }.max(1) as f64;
+    let whole = if searching {
+        t.node(ROOT).size
+    } else {
+        t.node(a.view).size
+    }
+    .max(1) as f64;
     let rows: Vec<RowItem> = ids
         .iter()
         .take(MAX_ROWS)
@@ -521,11 +594,21 @@ fn refresh_rows(ui: &AppWindow, a: &App) {
             let top = if searching { NONE } else { id };
             RowItem {
                 node: id as i32,
-                name: if searching { t.path(id) } else { t.name(id).to_string() }.into(),
+                name: if searching {
+                    t.path(id)
+                } else {
+                    t.name(id).to_string()
+                }
+                .into(),
                 size: units::size(n.size).into(),
                 share: share as f32,
                 share_text: units::pct(share).into(),
-                files: if n.is_dir() { units::short_count(n.files as u64) } else { String::new() }.into(),
+                files: if n.is_dir() {
+                    units::short_count(n.files as u64)
+                } else {
+                    String::new()
+                }
+                .into(),
                 dot: leaf_color(a, t, id, top, 0),
                 dir: n.is_dir(),
                 selected: id == a.selected,
@@ -546,20 +629,38 @@ fn refresh_tiles(ui: &AppWindow, a: &App) {
         return;
     };
     let (w, h) = a.map_size;
-    let opt = treemap::Options { max_depth: a.depth as u8, ..Default::default() };
+    let opt = treemap::Options {
+        max_depth: a.depth as u8,
+        ..Default::default()
+    };
     let tiles = treemap::layout(t, a.view, w, h, &opt);
     let items: Vec<TileItem> = tiles
         .iter()
         .map(|tl| {
             let n = t.node(tl.node);
             let (bg, fg, label, sub) = if tl.other > 0 {
-                (hex(colors::OTHER_BG), hex(colors::OTHER_FG), format!("{} small items", units::count(tl.other as u64)), String::new())
+                (
+                    hex(colors::OTHER_BG),
+                    hex(colors::OTHER_FG),
+                    format!("{} small items", units::count(tl.other as u64)),
+                    String::new(),
+                )
             } else if tl.header {
                 let (bg, fg) = header_colors(a, tl.top, tl.depth);
-                (bg, fg, format!("{} · {}", t.name(tl.node), units::size(n.size)), String::new())
+                (
+                    bg,
+                    fg,
+                    format!("{} Â· {}", t.name(tl.node), units::size(n.size)),
+                    String::new(),
+                )
             } else {
                 let bg = leaf_color(a, t, tl.node, tl.top, tl.depth);
-                (bg, colors::fg_for(bg), t.name(tl.node).to_string(), units::size(n.size))
+                (
+                    bg,
+                    colors::fg_for(bg),
+                    t.name(tl.node).to_string(),
+                    units::size(n.size),
+                )
             };
             let r = tl.rect;
             TileItem {
@@ -586,62 +687,104 @@ fn refresh_tiles(ui: &AppWindow, a: &App) {
 fn refresh_legend(ui: &AppWindow, a: &App) {
     let items: Vec<LegendItem> = match a.mode {
         0 => {
-            let mut v: Vec<(usize, LegendItem)> = Vec::new();
+            // The six largest folders in the view, in size order. (Colours repeat
+            // after ten folders, so look folders up by size, not by colour.)
+            let mut items: Vec<LegendItem> = Vec::new();
             if let Some(t) = &a.tree {
-                for (&node, &f) in &a.families {
-                    if f < 6 && v.len() < 6 {
-                        v.push((f, LegendItem { name: t.name(node).into(), swatch: hex(FAMILIES[f].leaves[0]) }));
+                for node in t.sorted_children(a.view) {
+                    if items.len() == 6 {
+                        break;
+                    }
+                    if let Some(&f) = a.families.get(&node) {
+                        items.push(LegendItem {
+                            name: t.name(node).into(),
+                            swatch: hex(FAMILIES[f].leaves[0]),
+                        });
                     }
                 }
             }
-            v.sort_by_key(|x| x.0);
-            let mut items: Vec<LegendItem> = v.into_iter().map(|x| x.1).collect();
-            items.push(LegendItem { name: "Files".into(), swatch: hex(SLATE.leaves[0]) });
+            items.push(LegendItem {
+                name: "Files".into(),
+                swatch: hex(SLATE.leaves[0]),
+            });
             items
         }
         1 => vec![
-            LegendItem { name: "Small share".into(), swatch: colors::heat(0.0) },
-            LegendItem { name: "Medium".into(), swatch: colors::heat(0.5) },
-            LegendItem { name: "Large share".into(), swatch: colors::heat(1.0) },
+            LegendItem {
+                name: "Small share".into(),
+                swatch: colors::heat(0.0),
+            },
+            LegendItem {
+                name: "Medium".into(),
+                swatch: colors::heat(0.5),
+            },
+            LegendItem {
+                name: "Large share".into(),
+                swatch: colors::heat(1.0),
+            },
         ],
-        2 => colors::AGE_BUCKETS.iter().map(|(n, _, c)| LegendItem { name: (*n).into(), swatch: hex(*c) }).collect(),
-        _ => colors::KINDS.iter().map(|(n, c)| LegendItem { name: (*n).into(), swatch: hex(*c) }).collect(),
+        2 => colors::AGE_BUCKETS
+            .iter()
+            .map(|(n, _, c)| LegendItem {
+                name: (*n).into(),
+                swatch: hex(*c),
+            })
+            .collect(),
+        _ => colors::KINDS
+            .iter()
+            .map(|(n, c)| LegendItem {
+                name: (*n).into(),
+                swatch: hex(*c),
+            })
+            .collect(),
     };
     ui.set_legend(model(items));
 }
 
 fn refresh_status(ui: &AppWindow, a: &App) {
     let Some(t) = &a.tree else {
-        ui.set_status_left("Scanning…".into());
+        ui.set_status_left("Scanningâ€¦".into());
         ui.set_status_right(SharedString::new());
         ui.set_has_selection(false);
         return;
     };
     ui.set_status_left(
         format!(
-            "Scanned {} in {:.1} s with the {} · file data: {} {}",
+            "Scanned {} in {:.1} s with the {} Â· file data: {} {}",
             units::size(t.node(ROOT).size),
             a.scan_secs,
             a.method,
             units::size(t.memory_bytes() as u64),
-            if t.is_on_disk() { "in the Windows file cache" } else { "in memory" }
+            if t.is_on_disk() {
+                "in the Windows file cache"
+            } else {
+                "in memory"
+            }
         )
         .into(),
     );
-    let focus = if a.selected != NONE { a.selected } else { a.view };
+    let focus = if a.selected != NONE {
+        a.selected
+    } else {
+        a.view
+    };
     let n = t.node(focus);
-    let mut s = format!("{} · {}", with_volume_root(t.path(focus)), units::size(n.size));
+    let mut s = format!(
+        "{} Â· {}",
+        with_volume_root(t.path(focus)),
+        units::size(n.size)
+    );
     if n.is_dir() {
-        s += &format!(" · {} files", units::count(n.files as u64));
+        s += &format!(" Â· {} files", units::count(n.files as u64));
     }
     if n.mtime > 0 {
-        s += &format!(" · changed {}", units::ago(now_unix() - n.mtime as i64));
+        s += &format!(" Â· changed {}", units::ago(now_unix() - n.mtime as i64));
     }
     ui.set_status_right(s.into());
     ui.set_has_selection(a.selected != NONE);
 }
 
-// ── Search ──────────────────────────────────────────────────────────────
+// â”€â”€ Search â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 fn run_search(a: &mut App) {
     let q = a.query.trim().to_string();
@@ -657,13 +800,17 @@ fn run_search(a: &mut App) {
         .filter(|&i| {
             let name = t.name(i);
             if ascii {
-                name.len() >= nb.len() && name.as_bytes().windows(nb.len()).any(|w| w.eq_ignore_ascii_case(nb))
+                name.len() >= nb.len()
+                    && name
+                        .as_bytes()
+                        .windows(nb.len())
+                        .any(|w| w.eq_ignore_ascii_case(nb))
             } else {
                 name.to_lowercase().contains(&needle)
             }
         })
         .collect();
-    hits.sort_unstable_by(|x, y| t.node(*y).size.cmp(&t.node(*x).size));
+    hits.sort_unstable_by_key(|&x| std::cmp::Reverse(t.node(x).size));
     hits.truncate(MAX_HITS);
     a.hits = Some(hits);
 }

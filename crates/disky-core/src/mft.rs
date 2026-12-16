@@ -49,7 +49,9 @@ fn invalid(msg: &str) -> io::Error {
 /// Windows FILETIME (100 ns ticks since 1601) to Unix seconds.
 #[inline]
 fn filetime_to_unix(ft: u64) -> u32 {
-    (ft / 10_000_000).saturating_sub(11_644_473_600).min(u32::MAX as u64) as u32
+    (ft / 10_000_000)
+        .saturating_sub(11_644_473_600)
+        .min(u32::MAX as u64) as u32
 }
 
 /// What we keep per MFT record while scanning: 32 bytes.
@@ -65,7 +67,16 @@ struct Rec {
     flags: u8,
 }
 
-const EMPTY: Rec = Rec { size: 0, logical: 0, parent: NONE, name_start: 0, mtime: 0, name_len: 0, namespace: NO_NAME, flags: 0 };
+const EMPTY: Rec = Rec {
+    size: 0,
+    logical: 0,
+    parent: NONE,
+    name_start: 0,
+    mtime: 0,
+    name_len: 0,
+    namespace: NO_NAME,
+    flags: 0,
+};
 
 struct Volume {
     cluster: u64,
@@ -139,7 +150,9 @@ pub fn scan(letter: char, progress: &(dyn Fn(f32) + Sync)) -> io::Result<Tree> {
         carry = buf[whole..].to_vec();
         progress((done as f64 / mft_bytes as f64) as f32 * 0.95);
     }
-    reader.join().map_err(|_| io::Error::other("MFT reader thread panicked"))??;
+    reader
+        .join()
+        .map_err(|_| io::Error::other("MFT reader thread panicked"))??;
 
     let tree = build_tree(letter, &recs, &names);
     progress(1.0);
@@ -155,11 +168,19 @@ fn read_layout(file: &mut File) -> io::Result<Volume> {
     }
     let bps = u16le(&boot, 0x0B) as u64;
     let spc_raw = boot[0x0D];
-    let spc = if spc_raw > 0x80 { 1u64 << (256 - spc_raw as u32) } else { spc_raw as u64 };
+    let spc = if spc_raw > 0x80 {
+        1u64 << (256 - spc_raw as u32)
+    } else {
+        spc_raw as u64
+    };
     let cluster = bps * spc;
     let mft_lcn = u64le(&boot, 0x30);
     let cpr = boot[0x40] as i8;
-    let record_size = if cpr > 0 { cpr as u64 * cluster } else { 1u64 << (-(cpr as i32)) } as usize;
+    let record_size = if cpr > 0 {
+        cpr as u64 * cluster
+    } else {
+        1u64 << (-(cpr as i32))
+    } as usize;
     if bps == 0 || cluster == 0 || !(256..=65536).contains(&record_size) {
         return Err(invalid("unexpected NTFS boot sector values"));
     }
@@ -184,7 +205,12 @@ fn read_layout(file: &mut File) -> io::Result<Volume> {
         if ty == ATTR_DATA && rec0[a + 8] != 0 && rec0[a + 9] == 0 {
             let runs = decode_runs(&rec0[a + u16le(rec0, a + 0x20) as usize..a + len]);
             let mft_bytes = u64le(rec0, a + 0x30);
-            return Ok(Volume { cluster, record_size, runs, mft_bytes });
+            return Ok(Volume {
+                cluster,
+                record_size,
+                runs,
+                mft_bytes,
+            });
         }
         a += len;
     }
@@ -271,7 +297,13 @@ fn allocated_clusters(b: &[u8]) -> u64 {
     total
 }
 
-fn parse_record(rec: &mut [u8], index: usize, cluster: u64, recs: &mut [Rec], names: &mut Vec<u16>) {
+fn parse_record(
+    rec: &mut [u8],
+    index: usize,
+    cluster: u64,
+    recs: &mut [Rec],
+    names: &mut Vec<u16>,
+) {
     if &rec[0..4] != b"FILE" || !apply_fixup(rec) {
         return;
     }
@@ -316,7 +348,8 @@ fn parse_record(rec: &mut [u8], index: usize, cluster: u64, recs: &mut [Rec], na
                 let ns = rec[v + 0x41];
                 let r = &mut recs[target];
                 // Prefer the long Windows name over the 8.3 short name.
-                let better = r.namespace == NO_NAME || (r.namespace == NAMESPACE_DOS && ns != NAMESPACE_DOS);
+                let better =
+                    r.namespace == NO_NAME || (r.namespace == NAMESPACE_DOS && ns != NAMESPACE_DOS);
                 if better && v + 0x42 + n_len * 2 <= end {
                     r.parent = (u64le(rec, v) & 0xFFFF_FFFF_FFFF).min(NONE as u64 - 1) as u32;
                     r.name_start = names.len() as u32;
@@ -416,7 +449,9 @@ mod tests {
     fn sparse_runs_take_no_space() {
         // 16 real clusters, then a 4-byte-length sparse run of 0x1000000 clusters
         // (like $BadClus:$Bad), then 8 real clusters.
-        let runs = [0x21, 0x10, 0x00, 0x01, 0x04, 0x00, 0x00, 0x00, 0x01, 0x21, 0x08, 0x00, 0x02, 0x00];
+        let runs = [
+            0x21, 0x10, 0x00, 0x01, 0x04, 0x00, 0x00, 0x00, 0x01, 0x21, 0x08, 0x00, 0x02, 0x00,
+        ];
         assert_eq!(allocated_clusters(&runs), 0x10 + 0x08);
     }
 }

@@ -24,9 +24,19 @@ struct TempDir {
 
 /// Walks `root` (for example `E:\`). `cluster` is the volume's allocation
 /// unit and `expected_bytes` the volume's used space, for progress.
-pub fn scan(root: &Path, root_name: &str, cluster: u64, expected_bytes: u64, progress: &(dyn Fn(f32) + Sync)) -> Tree {
+pub fn scan(
+    root: &Path,
+    root_name: &str,
+    cluster: u64,
+    expected_bytes: u64,
+    progress: &(dyn Fn(f32) + Sync),
+) -> Tree {
     let seen = AtomicU64::new(0);
-    let ctx = Ctx { seen: &seen, expected: expected_bytes.max(1), progress };
+    let ctx = Ctx {
+        seen: &seen,
+        expected: expected_bytes.max(1),
+        progress,
+    };
     let top = walk(root.to_path_buf(), String::new(), &ctx);
     let mut tree = Tree::new(root_name);
     let cluster = cluster.max(1);
@@ -62,7 +72,11 @@ fn walk(path: PathBuf, name: String, ctx: &Ctx) -> TempDir {
                     .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
                     .map_or(0, |d| d.as_secs().min(u32::MAX as u64) as u32);
                 bytes += md.len();
-                files.push(TempFile { name: n, len: md.len(), mtime });
+                files.push(TempFile {
+                    name: n,
+                    len: md.len(),
+                    mtime,
+                });
             }
         }
     }
@@ -72,7 +86,10 @@ fn walk(path: PathBuf, name: String, ctx: &Ctx) -> TempDir {
     if after * 100 / ctx.expected != before * 100 / ctx.expected {
         (ctx.progress)((after as f64 / ctx.expected as f64).min(0.99) as f32);
     }
-    let dirs = subdirs.into_par_iter().map(|(p, n)| walk(p, n, ctx)).collect();
+    let dirs = subdirs
+        .into_par_iter()
+        .map(|(p, n)| walk(p, n, ctx))
+        .collect();
     TempDir { name, files, dirs }
 }
 

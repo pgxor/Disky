@@ -46,19 +46,47 @@ pub struct Options {
 
 impl Default for Options {
     fn default() -> Self {
-        Self { max_depth: 3, min_area: 140.0, max_tiles: 1500, header_h: 18.0, pad: 3.0, gap: 3.0 }
+        Self {
+            max_depth: 3,
+            min_area: 140.0,
+            max_tiles: 1500,
+            header_h: 18.0,
+            pad: 3.0,
+            gap: 3.0,
+        }
     }
 }
 
 pub fn layout(tree: &Tree, view: u32, w: f32, h: f32, opt: &Options) -> Vec<Tile> {
     let mut out = Vec::new();
     if w >= 4.0 && h >= 4.0 && opt.max_depth > 0 {
-        lay(tree, view, Rect { x: 0.0, y: 0.0, w, h }, 0, NONE, opt, &mut out);
+        lay(
+            tree,
+            view,
+            Rect {
+                x: 0.0,
+                y: 0.0,
+                w,
+                h,
+            },
+            0,
+            NONE,
+            opt,
+            &mut out,
+        );
     }
     out
 }
 
-fn lay(tree: &Tree, parent: u32, rect: Rect, depth: u8, top: u32, opt: &Options, out: &mut Vec<Tile>) {
+fn lay(
+    tree: &Tree,
+    parent: u32,
+    rect: Rect,
+    depth: u8,
+    top: u32,
+    opt: &Options,
+    out: &mut Vec<Tile>,
+) {
     let kids = tree.sorted_children(parent);
     let total: u64 = kids.iter().map(|&k| tree.node(k).size).sum();
     if total == 0 || rect.w < 2.0 || rect.h < 2.0 {
@@ -98,12 +126,24 @@ fn lay(tree: &Tree, parent: u32, rect: Rect, depth: u8, top: u32, opt: &Options,
 
     let g = opt.gap / 2.0;
     for (&(node, _), r) in items.iter().zip(squarify(&items, rect)) {
-        let r = Rect { x: r.x + g, y: r.y + g, w: r.w - opt.gap, h: r.h - opt.gap };
+        let r = Rect {
+            x: r.x + g,
+            y: r.y + g,
+            w: r.w - opt.gap,
+            h: r.h - opt.gap,
+        };
         if r.w < 1.0 || r.h < 1.0 {
             continue;
         }
         if node == NONE {
-            out.push(Tile { node: parent, rect: r, depth, header: false, top, other: rest_n });
+            out.push(Tile {
+                node: parent,
+                rect: r,
+                depth,
+                header: false,
+                top,
+                other: rest_n,
+            });
             continue;
         }
         let t = if depth == 0 { node } else { top };
@@ -115,7 +155,14 @@ fn lay(tree: &Tree, parent: u32, rect: Rect, depth: u8, top: u32, opt: &Options,
             && r.h >= opt.header_h + 24.0
             && out.len() < opt.max_tiles;
         if nest {
-            out.push(Tile { node, rect: r, depth, header: true, top: t, other: 0 });
+            out.push(Tile {
+                node,
+                rect: r,
+                depth,
+                header: true,
+                top: t,
+                other: 0,
+            });
             let inset = opt.pad - g;
             let inner = Rect {
                 x: r.x + inset,
@@ -125,7 +172,14 @@ fn lay(tree: &Tree, parent: u32, rect: Rect, depth: u8, top: u32, opt: &Options,
             };
             lay(tree, node, inner, depth + 1, t, opt, out);
         } else {
-            out.push(Tile { node, rect: r, depth, header: false, top: t, other: 0 });
+            out.push(Tile {
+                node,
+                rect: r,
+                depth,
+                header: false,
+                top: t,
+                other: 0,
+            });
         }
     }
 }
@@ -138,7 +192,15 @@ pub fn squarify(items: &[(u32, f64)], mut r: Rect) -> Vec<Rect> {
     while i < items.len() {
         let short = r.w.min(r.h) as f64;
         if short <= 0.0 {
-            out.resize(items.len(), Rect { x: r.x, y: r.y, w: 0.0, h: 0.0 });
+            out.resize(
+                items.len(),
+                Rect {
+                    x: r.x,
+                    y: r.y,
+                    w: 0.0,
+                    h: 0.0,
+                },
+            );
             break;
         }
         let mut end = i + 1;
@@ -160,7 +222,12 @@ pub fn squarify(items: &[(u32, f64)], mut r: Rect) -> Vec<Rect> {
             let mut y = r.y;
             for it in &items[i..end] {
                 let h = (it.1 / cw as f64) as f32;
-                out.push(Rect { x: r.x, y, w: cw, h });
+                out.push(Rect {
+                    x: r.x,
+                    y,
+                    w: cw,
+                    h,
+                });
                 y += h;
             }
             r.x += cw;
@@ -171,7 +238,12 @@ pub fn squarify(items: &[(u32, f64)], mut r: Rect) -> Vec<Rect> {
             let mut x = r.x;
             for it in &items[i..end] {
                 let w = (it.1 / rh as f64) as f32;
-                out.push(Rect { x, y: r.y, w, h: rh });
+                out.push(Rect {
+                    x,
+                    y: r.y,
+                    w,
+                    h: rh,
+                });
                 x += w;
             }
             r.y += rh;
@@ -196,8 +268,24 @@ mod tests {
 
     #[test]
     fn tiles_fill_the_area_without_overlap() {
-        let items = vec![(0, 6.0), (1, 6.0), (2, 4.0), (3, 3.0), (4, 2.0), (5, 2.0), (6, 1.0)];
-        let rects = squarify(&items, Rect { x: 0.0, y: 0.0, w: 6.0, h: 4.0 });
+        let items = vec![
+            (0, 6.0),
+            (1, 6.0),
+            (2, 4.0),
+            (3, 3.0),
+            (4, 2.0),
+            (5, 2.0),
+            (6, 1.0),
+        ];
+        let rects = squarify(
+            &items,
+            Rect {
+                x: 0.0,
+                y: 0.0,
+                w: 6.0,
+                h: 4.0,
+            },
+        );
         let total: f32 = rects.iter().map(|r| r.w * r.h).sum();
         assert!((total - 24.0).abs() < 0.01);
         for (a, r) in items.iter().zip(&rects) {

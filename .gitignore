@@ -1,4 +1,9 @@
 /target
+# Working files kept out of the repository: the reference screenshot of another
+# app, and copies that now live in docs/.
+/disk-map.webp
+/ss.png
+/disk-map-design.html
 *.pdb
 .vs/
 .idea/

@@ -50,7 +50,10 @@ impl Node {
 
 enum Store {
     /// While building, and as a fallback if the temp file can't be created.
-    Owned { nodes: Vec<Node>, names: String },
+    Owned {
+        nodes: Vec<Node>,
+        names: String,
+    },
     Mapped(crate::mapped::MappedFile),
 }
 
@@ -68,7 +71,10 @@ impl Tree {
 
     pub fn with_capacity(root_name: &str, nodes: usize, name_bytes: usize) -> Self {
         let mut t = Tree {
-            store: Store::Owned { nodes: Vec::with_capacity(nodes), names: String::with_capacity(name_bytes) },
+            store: Store::Owned {
+                nodes: Vec::with_capacity(nodes),
+                names: String::with_capacity(name_bytes),
+            },
             total_files: 0,
             total_dirs: 0,
         };
@@ -84,7 +90,15 @@ impl Tree {
     }
 
     /// Adds a node. A parent must always be added before its children.
-    pub fn add(&mut self, parent: u32, name: &str, dir: bool, size: u64, logical: u64, mtime: u32) -> u32 {
+    pub fn add(
+        &mut self,
+        parent: u32,
+        name: &str,
+        dir: bool,
+        size: u64,
+        logical: u64,
+        mtime: u32,
+    ) -> u32 {
         let (_, names) = self.owned();
         let start = names.len();
         names.push_str(name);
@@ -92,7 +106,15 @@ impl Tree {
     }
 
     /// Same as `add`, for a UTF-16 name straight from NTFS.
-    pub fn add_utf16(&mut self, parent: u32, name: &[u16], dir: bool, size: u64, logical: u64, mtime: u32) -> u32 {
+    pub fn add_utf16(
+        &mut self,
+        parent: u32,
+        name: &[u16],
+        dir: bool,
+        size: u64,
+        logical: u64,
+        mtime: u32,
+    ) -> u32 {
         let (_, names) = self.owned();
         let start = names.len();
         for c in char::decode_utf16(name.iter().copied()) {
@@ -101,10 +123,21 @@ impl Tree {
         self.push(parent, start, dir, size, logical, mtime)
     }
 
-    fn push(&mut self, parent: u32, start: usize, dir: bool, size: u64, logical: u64, mtime: u32) -> u32 {
+    fn push(
+        &mut self,
+        parent: u32,
+        start: usize,
+        dir: bool,
+        size: u64,
+        logical: u64,
+        mtime: u32,
+    ) -> u32 {
         let (nodes, names) = self.owned();
         let idx = nodes.len() as u32;
-        debug_assert!(parent == NONE || parent < idx, "parents must be added before children");
+        debug_assert!(
+            parent == NONE || parent < idx,
+            "parents must be added before children"
+        );
         let len = (names.len() - start).min(u16::MAX as usize);
         let next_sibling = if parent != NONE {
             let p = &mut nodes[parent as usize];
@@ -147,7 +180,11 @@ impl Tree {
         nodes.shrink_to_fit();
         names.shrink_to_fit();
         let files = nodes[ROOT as usize].files as u64;
-        let dirs = nodes.iter().filter(|n| n.is_dir()).count().saturating_sub(1) as u64;
+        let dirs = nodes
+            .iter()
+            .filter(|n| n.is_dir())
+            .count()
+            .saturating_sub(1) as u64;
         self.total_files = files;
         self.total_dirs = dirs;
     }
@@ -155,9 +192,13 @@ impl Tree {
     /// Moves the node array and names into a memory-mapped temporary file and
     /// frees the private copies. On failure the tree simply stays in memory.
     pub fn spill_to_disk(&mut self) -> std::io::Result<()> {
-        let Store::Owned { nodes, names } = &self.store else { return Ok(()) };
+        let Store::Owned { nodes, names } = &self.store else {
+            return Ok(());
+        };
         // Safety: Node is repr(C), Copy, and every byte (padding included) is initialised.
-        let node_bytes = unsafe { std::slice::from_raw_parts(nodes.as_ptr().cast::<u8>(), size_of_val(nodes.as_slice())) };
+        let node_bytes = unsafe {
+            std::slice::from_raw_parts(nodes.as_ptr().cast::<u8>(), size_of_val(nodes.as_slice()))
+        };
         let mapped = crate::mapped::MappedFile::create(&[node_bytes, names.as_bytes()])?;
         self.store = Store::Mapped(mapped);
         Ok(())
@@ -212,7 +253,10 @@ impl Tree {
     }
 
     pub fn children(&self, i: u32) -> Children<'_> {
-        Children { nodes: self.nodes(), next: self.node(i).first_child }
+        Children {
+            nodes: self.nodes(),
+            next: self.node(i).first_child,
+        }
     }
 
     /// Children, largest first.

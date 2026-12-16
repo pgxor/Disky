@@ -7,13 +7,25 @@ use std::time::Instant;
 use disky_core::{ROOT, mft, units, volumes, walk};
 
 fn main() {
-    let letter = std::env::args().nth(1).and_then(|s| s.chars().next()).unwrap_or('C').to_ascii_uppercase();
+    let letter = std::env::args()
+        .nth(1)
+        .and_then(|s| s.chars().next())
+        .unwrap_or('C')
+        .to_ascii_uppercase();
     let vols = volumes::list();
     let Some(vol) = vols.iter().find(|v| v.letter == letter) else {
-        eprintln!("Drive {letter}: not found. Drives: {:?}", vols.iter().map(|v| v.letter).collect::<Vec<_>>());
+        eprintln!(
+            "Drive {letter}: not found. Drives: {:?}",
+            vols.iter().map(|v| v.letter).collect::<Vec<_>>()
+        );
         std::process::exit(1);
     };
-    println!("Scanning {} [{}], {} used…", vol.title(), vol.fs, units::size(vol.used()));
+    println!(
+        "Scanning {} [{}], {} used…",
+        vol.title(),
+        vol.fs,
+        units::size(vol.used())
+    );
 
     let t0 = Instant::now();
     let progress = |_p: f32| {};
@@ -21,12 +33,32 @@ fn main() {
         match mft::scan(letter, &progress) {
             Ok(t) => (t, "MFT"),
             Err(e) => {
-                eprintln!("MFT read failed ({e}); falling back to a folder walk. Is this an administrator terminal?");
-                (walk::scan(vol.root().as_ref(), &format!("{letter}:"), vol.cluster, vol.used(), &progress), "walk")
+                eprintln!(
+                    "MFT read failed ({e}); falling back to a folder walk. Is this an administrator terminal?"
+                );
+                (
+                    walk::scan(
+                        vol.root().as_ref(),
+                        &format!("{letter}:"),
+                        vol.cluster,
+                        vol.used(),
+                        &progress,
+                    ),
+                    "walk",
+                )
             }
         }
     } else {
-        (walk::scan(vol.root().as_ref(), &format!("{letter}:"), vol.cluster, vol.used(), &progress), "walk")
+        (
+            walk::scan(
+                vol.root().as_ref(),
+                &format!("{letter}:"),
+                vol.cluster,
+                vol.used(),
+                &progress,
+            ),
+            "walk",
+        )
     };
     let secs = t0.elapsed().as_secs_f64();
 
@@ -41,9 +73,12 @@ fn main() {
     let before = private_working_set();
     let mut tree = tree;
     let spill = Instant::now();
-    tree.spill_to_disk().expect("could not create the mapped file");
+    tree.spill_to_disk()
+        .expect("could not create the mapped file");
     // Touch every node, like browsing the whole map would.
-    let total: u64 = (0..tree.len() as u32).map(|i| tree.node(i).files as u64).sum();
+    let total: u64 = (0..tree.len() as u32)
+        .map(|i| tree.node(i).files as u64)
+        .sum();
     let after = private_working_set();
     println!(
         "Private working set (Task Manager's Memory column): {} with the tree in memory, {} after moving it to the mapped file ({:.2} s, checksum {total})",
@@ -51,15 +86,38 @@ fn main() {
         units::size(after),
         spill.elapsed().as_secs_f64()
     );
+    let tiles = disky_core::treemap::layout(&tree, ROOT, 1100.0, 650.0, &Default::default());
+    println!(
+        "Treemap at 1100x650: {} tiles ({} folder boxes)",
+        tiles.len(),
+        tiles.iter().filter(|t| t.header).count()
+    );
+    for t in tiles.iter().take(8) {
+        println!(
+            "  tile {:>7.0} x {:<5.0} header={} other={} {}",
+            t.rect.w,
+            t.rect.h,
+            t.header,
+            t.other,
+            tree.name(t.node)
+        );
+    }
     for c in tree.sorted_children(ROOT).into_iter().take(12) {
         let n = tree.node(c);
-        println!("  {:>10}  {:>6}  {}", units::size(n.size), units::pct(n.size as f64 / root.size.max(1) as f64), tree.name(c));
+        println!(
+            "  {:>10}  {:>6}  {}",
+            units::size(n.size),
+            units::pct(n.size as f64 / root.size.max(1) as f64),
+            tree.name(c)
+        );
     }
 }
 
 /// The number Task Manager shows in its Memory column.
 fn private_working_set() -> u64 {
-    use windows_sys::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX2};
+    use windows_sys::Win32::System::ProcessStatus::{
+        GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX2,
+    };
     use windows_sys::Win32::System::Threading::GetCurrentProcess;
     let mut c: PROCESS_MEMORY_COUNTERS_EX2 = unsafe { std::mem::zeroed() };
     c.cb = size_of::<PROCESS_MEMORY_COUNTERS_EX2>() as u32;

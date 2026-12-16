@@ -1,4 +1,4 @@
-//! Human-friendly formatting of sizes, counts and ages.
+﻿//! Human-friendly formatting of sizes, counts and ages.
 
 /// 1024-based, labelled like Windows Explorer: "412 GB", "52.1 GB", "6.20 MB".
 pub fn size(bytes: u64) -> String {
@@ -26,7 +26,7 @@ pub fn count(n: u64) -> String {
     let s = n.to_string();
     let mut out = String::with_capacity(s.len() + s.len() / 3);
     for (i, c) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i) % 3 == 0 {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
             out.push(',');
         }
         out.push(c);
@@ -40,7 +40,11 @@ pub fn short_count(n: u64) -> String {
         0..=9_999 => count(n),
         10_000..=999_999 => {
             let k = n as f64 / 1000.0;
-            if k >= 100.0 { format!("{k:.0} K") } else { format!("{k:.1} K") }
+            if k >= 100.0 {
+                format!("{k:.0} K")
+            } else {
+                format!("{k:.1} K")
+            }
         }
         _ => format!("{:.1} M", n as f64 / 1_000_000.0),
     }
@@ -68,7 +72,11 @@ pub fn ago(secs: i64) -> String {
         2_592_000..=31_535_999 => (secs / 2_592_000, "month"),
         _ => (secs / 31_536_000, "year"),
     };
-    if n == 1 { format!("1 {unit} ago") } else { format!("{n} {unit}s ago") }
+    if n == 1 {
+        format!("1 {unit} ago")
+    } else {
+        format!("{n} {unit}s ago")
+    }
 }
 
 #[cfg(test)]

@@ -11,7 +11,8 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
 use windows_sys::Win32::System::Memory::{
-    CreateFileMappingW, FILE_MAP_READ, MEMORY_MAPPED_VIEW_ADDRESS, MapViewOfFile, PAGE_READONLY, UnmapViewOfFile,
+    CreateFileMappingW, FILE_MAP_READ, MEMORY_MAPPED_VIEW_ADDRESS, MapViewOfFile, PAGE_READONLY,
+    UnmapViewOfFile,
 };
 
 const FILE_ATTRIBUTE_TEMPORARY: u32 = 0x100;
@@ -67,7 +68,16 @@ impl MappedFile {
         }
 
         let handle = file.as_raw_handle() as HANDLE;
-        let mapping = unsafe { CreateFileMappingW(handle, std::ptr::null(), PAGE_READONLY, 0, 0, std::ptr::null()) };
+        let mapping = unsafe {
+            CreateFileMappingW(
+                handle,
+                std::ptr::null(),
+                PAGE_READONLY,
+                0,
+                0,
+                std::ptr::null(),
+            )
+        };
         if mapping.is_null() {
             return Err(io::Error::last_os_error());
         }
@@ -77,7 +87,12 @@ impl MappedFile {
             unsafe { CloseHandle(mapping) };
             return Err(e);
         }
-        Ok(MappedFile { view, mapping, parts: offsets, _file: file })
+        Ok(MappedFile {
+            view,
+            mapping,
+            parts: offsets,
+            _file: file,
+        })
     }
 
     pub fn part(&self, i: usize) -> &[u8] {
