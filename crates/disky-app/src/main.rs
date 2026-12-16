@@ -340,6 +340,9 @@ fn start_scan(ui: &AppWindow) {
         } else {
             (walk::scan(vol.root().as_ref(), &root_name, vol.cluster, vol.used(), &progress), "folder walk")
         };
+        let mut tree = tree;
+        // Move the file data out of private memory into a mapped temp file.
+        let _ = tree.spill_to_disk();
         let secs = started.elapsed().as_secs_f64();
 
         let _ = ui_weak.upgrade_in_event_loop(move |ui| {
@@ -616,11 +619,12 @@ fn refresh_status(ui: &AppWindow, a: &App) {
     };
     ui.set_status_left(
         format!(
-            "Scanned {} in {:.1} s with the {} · tree uses {} of memory",
+            "Scanned {} in {:.1} s with the {} · file data: {} {}",
             units::size(t.node(ROOT).size),
             a.scan_secs,
             a.method,
-            units::size(t.memory_bytes() as u64)
+            units::size(t.memory_bytes() as u64),
+            if t.is_on_disk() { "in the Windows file cache" } else { "in memory" }
         )
         .into(),
     );
@@ -649,7 +653,7 @@ fn run_search(a: &mut App) {
     let ascii = q.is_ascii();
     let needle = q.to_lowercase();
     let nb = needle.as_bytes();
-    let mut hits: Vec<u32> = (1..t.nodes.len() as u32)
+    let mut hits: Vec<u32> = (1..t.len() as u32)
         .filter(|&i| {
             let name = t.name(i);
             if ascii {

@@ -46,7 +46,7 @@ pub struct Options {
 
 impl Default for Options {
     fn default() -> Self {
-        Self { max_depth: 3, min_area: 90.0, max_tiles: 3000, header_h: 18.0, pad: 3.0, gap: 3.0 }
+        Self { max_depth: 3, min_area: 140.0, max_tiles: 1500, header_h: 18.0, pad: 3.0, gap: 3.0 }
     }
 }
 

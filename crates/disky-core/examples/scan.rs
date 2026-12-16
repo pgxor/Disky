@@ -30,7 +30,7 @@ fn main() {
     };
     let secs = t0.elapsed().as_secs_f64();
 
-    let root = tree.node(ROOT);
+    let root = *tree.node(ROOT);
     println!(
         "{method}: {} files, {} folders, {} on disk in {secs:.2} s. Tree memory: {}",
         units::count(tree.total_files),
@@ -38,8 +38,31 @@ fn main() {
         units::size(root.size),
         units::size(tree.memory_bytes() as u64)
     );
+    let before = private_working_set();
+    let mut tree = tree;
+    let spill = Instant::now();
+    tree.spill_to_disk().expect("could not create the mapped file");
+    // Touch every node, like browsing the whole map would.
+    let total: u64 = (0..tree.len() as u32).map(|i| tree.node(i).files as u64).sum();
+    let after = private_working_set();
+    println!(
+        "Private working set (Task Manager's Memory column): {} with the tree in memory, {} after moving it to the mapped file ({:.2} s, checksum {total})",
+        units::size(before),
+        units::size(after),
+        spill.elapsed().as_secs_f64()
+    );
     for c in tree.sorted_children(ROOT).into_iter().take(12) {
         let n = tree.node(c);
         println!("  {:>10}  {:>6}  {}", units::size(n.size), units::pct(n.size as f64 / root.size.max(1) as f64), tree.name(c));
     }
+}
+
+/// The number Task Manager shows in its Memory column.
+fn private_working_set() -> u64 {
+    use windows_sys::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX2};
+    use windows_sys::Win32::System::Threading::GetCurrentProcess;
+    let mut c: PROCESS_MEMORY_COUNTERS_EX2 = unsafe { std::mem::zeroed() };
+    c.cb = size_of::<PROCESS_MEMORY_COUNTERS_EX2>() as u32;
+    unsafe { GetProcessMemoryInfo(GetCurrentProcess(), (&raw mut c).cast(), c.cb) };
+    c.PrivateWorkingSetSize as u64
 }
