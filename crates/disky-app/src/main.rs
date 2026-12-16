@@ -1,0 +1,665 @@
+// No console window in release builds.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod admin;
+mod colors;
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use disky_core::volumes::{self, Volume};
+use disky_core::{NONE, ROOT, Tree, mft, treemap, units, walk};
+use slint::{Color, ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
+
+use colors::{FAMILIES, SLATE, hex};
+
+slint::include_modules!();
+
+/// The most rows the table shows at once.
+const MAX_ROWS: usize = 2000;
+/// The most search results kept.
+const MAX_HITS: usize = 1000;
+
+/// Everything the UI shows. Lives on the UI thread only.
+struct App {
+    volumes: Vec<Volume>,
+    vol: usize,
+    tree: Option<Tree>,
+    /// The folder the map and table are showing.
+    view: u32,
+    selected: u32,
+    mode: i32,
+    depth: i32,
+    scanning: bool,
+    scan_secs: f64,
+    method: &'static str,
+    banner: String,
+    map_size: (f32, f32),
+    /// Top-level folder of the view -> colour family.
+    families: HashMap<u32, usize>,
+    search_gen: u64,
+    query: String,
+    hits: Option<Vec<u32>>,
+}
+
+impl App {
+    fn new() -> Self {
+        App {
+            volumes: Vec::new(),
+            vol: 0,
+            tree: None,
+            view: ROOT,
+            selected: NONE,
+            mode: 0,
+            depth: 3,
+            scanning: false,
+            scan_secs: 0.0,
+            method: "",
+            banner: String::new(),
+            map_size: (0.0, 0.0),
+            families: HashMap::new(),
+            search_gen: 0,
+            query: String::new(),
+            hits: None,
+        }
+    }
+}
+
+thread_local! {
+    static APP: RefCell<App> = RefCell::new(App::new());
+}
+
+fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> R {
+    APP.with(|a| f(&mut a.borrow_mut()))
+}
+
+fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
+    ModelRc::new(VecModel::from(v))
+}
+
+fn now_unix() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
+}
+
+fn main() -> Result<(), slint::PlatformError> {
+    if !admin::is_elevated() {
+        admin::show_error(
+            "Disky",
+            "Disky needs administrator rights to read your drives' file tables.\n\nRight-click Disky and choose \"Run as administrator\".",
+        );
+        return Ok(());
+    }
+
+    let ui = AppWindow::new()?;
+
+    let system_drive = std::env::var("SystemDrive").ok().and_then(|s| s.chars().next()).unwrap_or('C');
+    with_app(|a| {
+        a.volumes = volumes::list();
+        a.vol = a.volumes.iter().position(|v| v.letter == system_drive).unwrap_or(0);
+        refresh_volumes(&ui, a);
+        refresh_view(&ui, a);
+    });
+
+    wire_callbacks(&ui);
+
+    // Lay the map out again whenever its area changes size.
+    let resize_timer = Timer::default();
+    {
+        let ui_weak = ui.as_weak();
+        resize_timer.start(TimerMode::Repeated, Duration::from_millis(120), move || {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let size = (ui.get_map_width(), ui.get_map_height());
+            with_app(|a| {
+                if (size.0 - a.map_size.0).abs() >= 1.0 || (size.1 - a.map_size.1).abs() >= 1.0 {
+                    a.map_size = size;
+                    refresh_tiles(&ui, a);
+                }
+            });
+        });
+    }
+
+    start_scan(&ui);
+    ui.run()
+}
+
+fn wire_callbacks(ui: &AppWindow) {
+    let w = ui.as_weak();
+    ui.on_select_volume(move |i| {
+        let ui = w.unwrap();
+        let changed = with_app(|a| {
+            if a.scanning || i < 0 || i as usize >= a.volumes.len() {
+                return false;
+            }
+            a.vol = i as usize;
+            refresh_volumes(&ui, a);
+            true
+        });
+        if changed {
+            start_scan(&ui);
+        }
+    });
+
+    let w = ui.as_weak();
+    ui.on_rescan(move || {
+        let ui = w.unwrap();
+        with_app(|a| {
+            a.volumes = volumes::list();
+            a.vol = a.vol.min(a.volumes.len().saturating_sub(1));
+            refresh_volumes(&ui, a);
+        });
+        start_scan(&ui);
+    });
+
+    let w = ui.as_weak();
+    ui.on_go_up(move || {
+        let ui = w.unwrap();
+        with_app(|a| {
+            let Some(t) = &a.tree else { return };
+            let parent = t.node(a.view).parent;
+            if parent != NONE {
+                a.selected = a.view;
+                a.view = parent;
+                refresh_view(&ui, a);
+            }
+        });
+    });
+
+    let w = ui.as_weak();
+    // A folder (its box, its title or its "small items" tile) zooms in; a file is selected.
+    ui.on_tile_clicked(move |node, _header, _other| {
+        let ui = w.unwrap();
+        with_app(|a| {
+            let Some(t) = &a.tree else { return };
+            let n = node as u32;
+            let zoomable = t.node(n).is_dir() && t.node(n).first_child != NONE && n != a.view;
+            if zoomable {
+                a.view = n;
+                a.selected = NONE;
+                refresh_view(&ui, a);
+            } else {
+                a.selected = n;
+                refresh_selection(&ui, a);
+            }
+        });
+    });
+
+    let w = ui.as_weak();
+    ui.on_row_clicked(move |node| {
+        let ui = w.unwrap();
+        with_app(|a| {
+            a.selected = node as u32;
+            refresh_selection(&ui, a);
+        });
+    });
+
+    let w = ui.as_weak();
+    ui.on_row_opened(move |node| {
+        let ui = w.unwrap();
+        with_app(|a| {
+            let Some(t) = &a.tree else { return };
+            let n = node as u32;
+            if t.node(n).is_dir() && t.node(n).first_child != NONE {
+                a.view = n;
+                a.selected = NONE;
+                refresh_view(&ui, a);
+            }
+        });
+    });
+
+    let w = ui.as_weak();
+    ui.on_crumb_clicked(move |node| {
+        let ui = w.unwrap();
+        with_app(|a| {
+            if a.tree.is_some() && node >= 0 && node as u32 != a.view {
+                a.view = node as u32;
+                a.selected = NONE;
+                refresh_view(&ui, a);
+            }
+        });
+    });
+
+    let w = ui.as_weak();
+    ui.on_mode_changed(move |m| {
+        let ui = w.unwrap();
+        with_app(|a| {
+            a.mode = m;
+            refresh_rows(&ui, a);
+            refresh_tiles(&ui, a);
+            refresh_legend(&ui, a);
+        });
+    });
+
+    let w = ui.as_weak();
+    ui.on_depth_changed(move |d| {
+        let ui = w.unwrap();
+        with_app(|a| {
+            a.depth = d.clamp(1, 6);
+            refresh_tiles(&ui, a);
+        });
+    });
+
+    // Search waits until typing pauses, then scans every name in memory.
+    let w = ui.as_weak();
+    ui.on_search_changed(move |text| {
+        let generation = with_app(|a| {
+            a.search_gen += 1;
+            a.query = text.to_string();
+            a.search_gen
+        });
+        let w = w.clone();
+        Timer::single_shot(Duration::from_millis(180), move || {
+            let Some(ui) = w.upgrade() else { return };
+            with_app(|a| {
+                if a.search_gen != generation {
+                    return;
+                }
+                run_search(a);
+                refresh_rows(&ui, a);
+            });
+        });
+    });
+
+    let w = ui.as_weak();
+    ui.on_show_in_explorer(move || {
+        let _ui = w.unwrap();
+        with_app(|a| {
+            let Some(t) = &a.tree else { return };
+            if a.selected == NONE {
+                return;
+            }
+            let path = with_volume_root(t.path(a.selected));
+            use std::os::windows::process::CommandExt;
+            let _ = std::process::Command::new("explorer.exe").raw_arg(format!("/select,\"{path}\"")).spawn();
+        });
+    });
+}
+
+/// "C:" + "\Users" style paths start with the drive; make sure the root is "C:\".
+fn with_volume_root(p: String) -> String {
+    if p.len() == 2 && p.ends_with(':') { p + "\\" } else { p }
+}
+
+// ── Scanning ────────────────────────────────────────────────────────────
+
+fn start_scan(ui: &AppWindow) {
+    let Some(vol) = with_app(|a| {
+        if a.scanning || a.volumes.is_empty() {
+            return None;
+        }
+        a.scanning = true;
+        a.tree = None;
+        a.view = ROOT;
+        a.selected = NONE;
+        a.hits = None;
+        a.banner.clear();
+        Some(a.volumes[a.vol].clone())
+    }) else {
+        return;
+    };
+
+    let ntfs = vol.fs.eq_ignore_ascii_case("NTFS");
+    ui.set_scanning(true);
+    ui.set_progress(0.0);
+    ui.set_progress_text(SharedString::from(if ntfs {
+        format!("Reading the file table of {}…", vol.title())
+    } else {
+        format!("Scanning {}…", vol.title())
+    }));
+    ui.set_banner_text(SharedString::new());
+    ui.set_rows(model(Vec::new()));
+    ui.set_tiles(model(Vec::new()));
+
+    let ui_weak = ui.as_weak();
+    std::thread::spawn(move || {
+        let started = Instant::now();
+        let progress_ui = Mutex::new(ui_weak.clone());
+        let last_pct = AtomicU32::new(u32::MAX);
+        let progress = |p: f32| {
+            let pct = (p * 100.0) as u32;
+            if last_pct.swap(pct, Ordering::Relaxed) != pct {
+                let weak = progress_ui.lock().unwrap().clone();
+                let _ = weak.upgrade_in_event_loop(move |ui| ui.set_progress(p));
+            }
+        };
+
+        let root_name = format!("{}:", vol.letter);
+        let mut note = String::new();
+        let (tree, method) = if ntfs {
+            match mft::scan(vol.letter, &progress) {
+                Ok(t) => (t, "NTFS file table"),
+                Err(e) => {
+                    note = format!(
+                        "Couldn't read the file table directly ({e}), so Disky walked the folders instead. Results are complete but the scan was slower."
+                    );
+                    (walk::scan(vol.root().as_ref(), &root_name, vol.cluster, vol.used(), &progress), "folder walk")
+                }
+            }
+        } else {
+            (walk::scan(vol.root().as_ref(), &root_name, vol.cluster, vol.used(), &progress), "folder walk")
+        };
+        let secs = started.elapsed().as_secs_f64();
+
+        let _ = ui_weak.upgrade_in_event_loop(move |ui| {
+            with_app(|a| {
+                a.scanning = false;
+                a.tree = Some(tree);
+                a.scan_secs = secs;
+                a.method = method;
+                a.banner = note;
+                a.view = ROOT;
+                a.selected = NONE;
+                a.hits = None;
+                if a.query.chars().count() >= 2 {
+                    run_search(a);
+                }
+                ui.set_scanning(false);
+                refresh_view(&ui, a);
+            });
+        });
+    });
+}
+
+// ── Refreshing the UI from state ────────────────────────────────────────
+
+fn refresh_volumes(ui: &AppWindow, a: &App) {
+    let items: Vec<VolumeItem> = a
+        .volumes
+        .iter()
+        .enumerate()
+        .map(|(i, v)| {
+            let used = if v.total > 0 { v.used() as f32 / v.total as f32 } else { 0.0 };
+            VolumeItem {
+                title: v.title().into(),
+                subtitle: format!("{} free of {}", units::size(v.free), units::size(v.total)).into(),
+                used,
+                selected: i == a.vol,
+                removable: v.removable,
+                bar: if used > 0.9 { hex(0xE11D48) } else { hex(0x7C5CFF) },
+            }
+        })
+        .collect();
+    ui.set_volumes(model(items));
+}
+
+/// Everything that depends on the current folder.
+fn refresh_view(ui: &AppWindow, a: &mut App) {
+    a.families.clear();
+    if let Some(t) = &a.tree {
+        let mut k = 0;
+        for c in t.sorted_children(a.view) {
+            if t.node(c).is_dir() {
+                a.families.insert(c, k % FAMILIES.len());
+                k += 1;
+            }
+        }
+    }
+    refresh_header(ui, a);
+    refresh_rows(ui, a);
+    refresh_tiles(ui, a);
+    refresh_legend(ui, a);
+    refresh_status(ui, a);
+}
+
+fn refresh_selection(ui: &AppWindow, a: &App) {
+    refresh_rows(ui, a);
+    refresh_tiles(ui, a);
+    refresh_status(ui, a);
+}
+
+fn refresh_header(ui: &AppWindow, a: &App) {
+    let vol = a.volumes.get(a.vol);
+    ui.set_banner_text(a.banner.as_str().into());
+
+    let mut crumbs: Vec<Crumb> = Vec::new();
+    if let (Some(t), Some(v)) = (&a.tree, vol) {
+        let chain = t.ancestors(a.view);
+        let name = |n: u32| if n == ROOT { v.title() } else { t.name(n).to_string() };
+        let last = chain.len() - 1;
+        for (i, &n) in chain.iter().enumerate() {
+            // Long paths: keep the drive and the last three folders.
+            if chain.len() > 5 && i > 0 && i < chain.len() - 3 {
+                if i == 1 {
+                    crumbs.push(Crumb { node: chain[chain.len() - 4] as i32, name: "…".into(), last: false });
+                }
+                continue;
+            }
+            crumbs.push(Crumb { node: n as i32, name: name(n).into(), last: i == last });
+        }
+        ui.set_can_go_up(a.view != ROOT);
+    } else {
+        if let Some(v) = vol {
+            crumbs.push(Crumb { node: ROOT as i32, name: v.title().into(), last: true });
+        }
+        ui.set_can_go_up(false);
+    }
+    ui.set_crumbs(model(crumbs));
+
+    if let Some(v) = vol {
+        ui.set_used_value(units::size(v.used()).into());
+        ui.set_used_of(format!("of {}", units::size(v.total)).into());
+        ui.set_used_frac(if v.total > 0 { v.used() as f32 / v.total as f32 } else { 0.0 });
+        ui.set_free_value(units::size(v.free).into());
+        let free_pct = if v.total > 0 { v.free as f64 / v.total as f64 } else { 0.0 };
+        ui.set_free_sub(format!("{} of the drive · {}", units::pct(free_pct), v.fs).into());
+    }
+    match &a.tree {
+        Some(t) => {
+            ui.set_items_value(units::count(t.total_files).into());
+            ui.set_items_sub(format!("files in {} folders", units::count(t.total_dirs)).into());
+            ui.set_scan_value(format!("{:.1} s", a.scan_secs).into());
+            ui.set_scan_sub(format!("Read with the {}", a.method).into());
+        }
+        None => {
+            ui.set_items_value("—".into());
+            ui.set_items_sub("Scanning…".into());
+            ui.set_scan_value("—".into());
+            ui.set_scan_sub(SharedString::new());
+        }
+    }
+}
+
+/// Colour of a tile or table dot for `node`, a descendant of top-level `top`.
+fn leaf_color(a: &App, t: &Tree, node: u32, top: u32, depth: u8) -> Color {
+    let d = depth.min(2) as usize;
+    let n = t.node(node);
+    match a.mode {
+        0 => match a.families.get(&top) {
+            Some(&f) => hex(FAMILIES[f].leaves[d]),
+            None => hex(SLATE.leaves[d]),
+        },
+        1 => colors::heat_for_share(n.size as f64 / t.node(a.view).size.max(1) as f64),
+        2 => {
+            if n.mtime == 0 {
+                hex(0x94A3B8)
+            } else {
+                colors::age_color((now_unix() - n.mtime as i64) / 86_400)
+            }
+        }
+        _ => {
+            if n.is_dir() {
+                hex(colors::FOLDER_IN_KIND_MODE)
+            } else {
+                hex(colors::KINDS[colors::kind_index(t.name(node))].1)
+            }
+        }
+    }
+}
+
+fn header_colors(a: &App, top: u32, depth: u8) -> (Color, Color) {
+    let d = depth.min(2) as usize;
+    if a.mode == 0 {
+        let f = a.families.get(&top).map_or(&SLATE, |&i| &FAMILIES[i]);
+        (hex(f.tints[d]), hex(f.text))
+    } else {
+        (hex(colors::NEUTRAL_TINTS[d]), hex(colors::NEUTRAL_TEXT))
+    }
+}
+
+fn refresh_rows(ui: &AppWindow, a: &App) {
+    let Some(t) = &a.tree else {
+        ui.set_rows(model(Vec::new()));
+        return;
+    };
+    let searching = a.hits.is_some();
+    let ids: Vec<u32> = match &a.hits {
+        Some(h) => h.clone(),
+        None => t.sorted_children(a.view),
+    };
+    let whole = if searching { t.node(ROOT).size } else { t.node(a.view).size }.max(1) as f64;
+    let rows: Vec<RowItem> = ids
+        .iter()
+        .take(MAX_ROWS)
+        .map(|&id| {
+            let n = t.node(id);
+            let share = n.size as f64 / whole;
+            let top = if searching { NONE } else { id };
+            RowItem {
+                node: id as i32,
+                name: if searching { t.path(id) } else { t.name(id).to_string() }.into(),
+                size: units::size(n.size).into(),
+                share: share as f32,
+                share_text: units::pct(share).into(),
+                files: if n.is_dir() { units::short_count(n.files as u64) } else { String::new() }.into(),
+                dot: leaf_color(a, t, id, top, 0),
+                dir: n.is_dir(),
+                selected: id == a.selected,
+            }
+        })
+        .collect();
+    ui.set_name_header(match &a.hits {
+        Some(h) if h.len() >= MAX_HITS => format!("TOP {MAX_HITS} MATCHES").into(),
+        Some(h) => format!("{} MATCHES", units::count(h.len() as u64)).into(),
+        None => "NAME".into(),
+    });
+    ui.set_rows(model(rows));
+}
+
+fn refresh_tiles(ui: &AppWindow, a: &App) {
+    let Some(t) = &a.tree else {
+        ui.set_tiles(model(Vec::new()));
+        return;
+    };
+    let (w, h) = a.map_size;
+    let opt = treemap::Options { max_depth: a.depth as u8, ..Default::default() };
+    let tiles = treemap::layout(t, a.view, w, h, &opt);
+    let items: Vec<TileItem> = tiles
+        .iter()
+        .map(|tl| {
+            let n = t.node(tl.node);
+            let (bg, fg, label, sub) = if tl.other > 0 {
+                (hex(colors::OTHER_BG), hex(colors::OTHER_FG), format!("{} small items", units::count(tl.other as u64)), String::new())
+            } else if tl.header {
+                let (bg, fg) = header_colors(a, tl.top, tl.depth);
+                (bg, fg, format!("{} · {}", t.name(tl.node), units::size(n.size)), String::new())
+            } else {
+                let bg = leaf_color(a, t, tl.node, tl.top, tl.depth);
+                (bg, colors::fg_for(bg), t.name(tl.node).to_string(), units::size(n.size))
+            };
+            let r = tl.rect;
+            TileItem {
+                node: tl.node as i32,
+                x: r.x,
+                y: r.y,
+                w: r.w,
+                h: r.h,
+                bg,
+                fg,
+                show_label: r.w >= 34.0 && r.h >= 17.0,
+                show_sub: !sub.is_empty() && r.w >= 40.0 && r.h >= 34.0,
+                label: label.into(),
+                sub: sub.into(),
+                header: tl.header,
+                selected: tl.other == 0 && tl.node == a.selected,
+                other: tl.other > 0,
+            }
+        })
+        .collect();
+    ui.set_tiles(model(items));
+}
+
+fn refresh_legend(ui: &AppWindow, a: &App) {
+    let items: Vec<LegendItem> = match a.mode {
+        0 => {
+            let mut v: Vec<(usize, LegendItem)> = Vec::new();
+            if let Some(t) = &a.tree {
+                for (&node, &f) in &a.families {
+                    if f < 6 && v.len() < 6 {
+                        v.push((f, LegendItem { name: t.name(node).into(), swatch: hex(FAMILIES[f].leaves[0]) }));
+                    }
+                }
+            }
+            v.sort_by_key(|x| x.0);
+            let mut items: Vec<LegendItem> = v.into_iter().map(|x| x.1).collect();
+            items.push(LegendItem { name: "Files".into(), swatch: hex(SLATE.leaves[0]) });
+            items
+        }
+        1 => vec![
+            LegendItem { name: "Small share".into(), swatch: colors::heat(0.0) },
+            LegendItem { name: "Medium".into(), swatch: colors::heat(0.5) },
+            LegendItem { name: "Large share".into(), swatch: colors::heat(1.0) },
+        ],
+        2 => colors::AGE_BUCKETS.iter().map(|(n, _, c)| LegendItem { name: (*n).into(), swatch: hex(*c) }).collect(),
+        _ => colors::KINDS.iter().map(|(n, c)| LegendItem { name: (*n).into(), swatch: hex(*c) }).collect(),
+    };
+    ui.set_legend(model(items));
+}
+
+fn refresh_status(ui: &AppWindow, a: &App) {
+    let Some(t) = &a.tree else {
+        ui.set_status_left("Scanning…".into());
+        ui.set_status_right(SharedString::new());
+        ui.set_has_selection(false);
+        return;
+    };
+    ui.set_status_left(
+        format!(
+            "Scanned {} in {:.1} s with the {} · tree uses {} of memory",
+            units::size(t.node(ROOT).size),
+            a.scan_secs,
+            a.method,
+            units::size(t.memory_bytes() as u64)
+        )
+        .into(),
+    );
+    let focus = if a.selected != NONE { a.selected } else { a.view };
+    let n = t.node(focus);
+    let mut s = format!("{} · {}", with_volume_root(t.path(focus)), units::size(n.size));
+    if n.is_dir() {
+        s += &format!(" · {} files", units::count(n.files as u64));
+    }
+    if n.mtime > 0 {
+        s += &format!(" · changed {}", units::ago(now_unix() - n.mtime as i64));
+    }
+    ui.set_status_right(s.into());
+    ui.set_has_selection(a.selected != NONE);
+}
+
+// ── Search ──────────────────────────────────────────────────────────────
+
+fn run_search(a: &mut App) {
+    let q = a.query.trim().to_string();
+    let Some(t) = &a.tree else { return };
+    if q.chars().count() < 2 {
+        a.hits = None;
+        return;
+    }
+    let ascii = q.is_ascii();
+    let needle = q.to_lowercase();
+    let nb = needle.as_bytes();
+    let mut hits: Vec<u32> = (1..t.nodes.len() as u32)
+        .filter(|&i| {
+            let name = t.name(i);
+            if ascii {
+                name.len() >= nb.len() && name.as_bytes().windows(nb.len()).any(|w| w.eq_ignore_ascii_case(nb))
+            } else {
+                name.to_lowercase().contains(&needle)
+            }
+        })
+        .collect();
+    hits.sort_unstable_by(|x, y| t.node(*y).size.cmp(&t.node(*x).size));
+    hits.truncate(MAX_HITS);
+    a.hits = Some(hits);
+}

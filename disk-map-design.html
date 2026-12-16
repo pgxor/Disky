@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Disky – Disk Map</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#EEF0F5;font-family:'Segoe UI Variable','Segoe UI',Inter,system-ui,sans-serif;color:#1A1F2B}
+a{color:#6D4AFF}a:hover{color:#4B2FD1}
+button{font:inherit;color:inherit;cursor:pointer}
+.app{min-height:100vh;display:flex;flex-direction:column;background:#F6F7FB;background-image:radial-gradient(900px 500px at 85% -10%,rgba(124,92,255,.10),transparent 60%),radial-gradient(700px 400px at 0% 100%,rgba(20,184,166,.07),transparent 60%)}
+.nav{display:flex;align-items:center;gap:10px;width:100%;height:36px;padding:0 10px;border:0;border-radius:8px;background:transparent;color:#3D4554;font-size:13px;text-align:left}
+.nav:hover{background:rgba(15,23,42,.05)}
+.sect{font-size:11px;font-weight:600;color:#6B7280;letter-spacing:.06em;text-transform:uppercase;padding:16px 10px 6px}
+.vol{height:auto;padding:10px;flex-direction:column;align-items:stretch;gap:7px}
+.track{height:5px;border-radius:3px;background:rgba(15,23,42,.08);display:flex;overflow:hidden}
+.card{padding:14px 16px;border-radius:12px;background:#fff;border:1px solid rgba(15,23,42,.08);box-shadow:0 1px 2px rgba(15,23,42,.04);display:flex;flex-direction:column;gap:8px}
+.card .k{font-size:12px;color:#5B6472}
+.card .v{font-size:24px;font-weight:700;color:#111827}
+.card .s{font-size:12px;color:#6B7280}
+.panel{border-radius:12px;background:#fff;border:1px solid rgba(15,23,42,.08);box-shadow:0 1px 3px rgba(15,23,42,.05)}
+.g{display:flex;gap:3px;min-width:0;min-height:0}
+.col{flex-direction:column}
+.f{display:flex;flex-direction:column;min-width:0;min-height:0;border-radius:7px;padding:0 3px 3px}
+.fl{font-size:11px;font-weight:600;padding:5px 5px 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.t{min-width:0;min-height:0;border-radius:5px;padding:6px 8px;overflow:hidden;color:#fff;font-size:11px;line-height:1.35;box-shadow:inset 0 1px 0 rgba(255,255,255,.25),inset 0 0 0 1px rgba(0,0,0,.08);transition:filter .15s,transform .15s;cursor:pointer}
+.t:hover{filter:brightness(1.1)}
+.t b{display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.t span{color:rgba(255,255,255,.92);white-space:nowrap}
+.sel{outline:2px solid #fff;outline-offset:-2px;box-shadow:0 0 0 3px #6D4AFF,0 6px 16px rgba(109,74,255,.35)}
+.dt{width:100%;border-collapse:separate;border-spacing:0;font-size:13px}
+.dt thead th{font-size:11px;font-weight:600;color:#6B7280;text-transform:uppercase;letter-spacing:.04em;text-align:left;padding:10px 12px;border-bottom:1px solid rgba(15,23,42,.08);position:sticky;top:0;background:#fff}
+.dt tbody th{text-align:left;font-weight:500;padding:0 12px;border-bottom:1px solid rgba(15,23,42,.06);color:#1A1F2B}
+.dt td{padding:0 12px;height:38px;border-bottom:1px solid rgba(15,23,42,.06);color:#1A1F2B;white-space:nowrap}
+.dt tbody tr:hover{background:#F7F8FB}
+.dt tbody tr:last-child td,.dt tbody tr:last-child th{border-bottom:0}
+.nm{display:flex;align-items:center;gap:9px}
+.dot{width:8px;height:8px;border-radius:2px}
+.share{display:flex;align-items:center;gap:8px}
+.share .bar{flex:1;height:5px;border-radius:3px;background:rgba(15,23,42,.08)}
+.share .bar div{height:100%;border-radius:3px}
+.share span{font-size:12px;color:#5B6472;width:40px;text-align:right}
+.num{text-align:right}.muted{color:#5B6472}
+.seg button{height:28px;padding:0 12px;border:0;border-radius:6px;background:transparent;font-size:12px;color:#5B6472}
+.seg button[aria-pressed="true"]{background:#fff;color:#111827;font-weight:600;box-shadow:0 1px 3px rgba(15,23,42,.12)}
+.lg{display:flex;align-items:center;gap:6px}.lg i{width:10px;height:10px;border-radius:3px;display:inline-block}
+</style>
+</head>
+<body>
+<div class="app">
+
+<header style="height:44px;display:flex;align-items:center;gap:12px;padding-left:14px;border-bottom:1px solid rgba(15,23,42,.07);background:rgba(255,255,255,.7)">
+  <div style="display:flex;align-items:center;gap:9px;flex:1 1 0">
+    <div style="width:22px;height:22px;border-radius:6px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px;padding:3px;background:#EDE9FF">
+      <div style="background:#7C5CFF;border-radius:2px;grid-row:span 2"></div><div style="background:#14B8A6;border-radius:2px"></div><div style="background:#3B82F6;border-radius:2px"></div>
+    </div>
+    <span style="font-size:13px;font-weight:600">Disky</span>
+  </div>
+  <label style="flex:0 1 440px;height:30px;display:flex;align-items:center;gap:8px;padding:0 10px;border-radius:8px;background:#fff;border:1px solid rgba(15,23,42,.1);color:#6B7280;font-size:12px">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+    <input aria-label="Search files" placeholder="Search 2,418,306 files…" style="flex:1;min-width:0;background:transparent;border:0;outline:0;color:#111827;font:inherit">
+    <span style="font-size:11px;padding:2px 6px;border-radius:4px;background:rgba(15,23,42,.06)">Ctrl K</span>
+  </label>
+  <div style="flex:1 1 0;display:flex;justify-content:flex-end;height:100%">
+    <button aria-label="Minimize" style="width:46px;border:0;background:transparent;color:#3D4554"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M0 5h10" stroke="currentColor"/></svg></button>
+    <button aria-label="Maximize" style="width:46px;border:0;background:transparent;color:#3D4554"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><rect x=".5" y=".5" width="9" height="9" fill="none" stroke="currentColor"/></svg></button>
+    <button aria-label="Close" style="width:46px;border:0;background:transparent;color:#3D4554"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M0 0l10 10M10 0L0 10" stroke="currentColor"/></svg></button>
+  </div>
+</header>
+
+<div style="flex:1;display:flex;flex-wrap:wrap;min-height:0">
+
+<nav aria-label="Main" style="flex:1 1 232px;max-width:100%;padding:14px 12px;display:flex;flex-direction:column;gap:4px;background:rgba(255,255,255,.55);border-right:1px solid rgba(15,23,42,.07)">
+  <div class="sect" style="padding-top:4px">Volumes</div>
+  <button class="nav vol" style="background:#F1EDFF;border:1px solid #CFC2FF">
+    <span style="display:flex;align-items:center;gap:9px;color:#111827;font-weight:600"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 14h.01M11 14h6"/></svg>Windows (C:)</span>
+    <span class="track"><span style="width:58.6%;background:#7C5CFF"></span><span style="width:7.7%;background:#F59E0B"></span></span>
+    <span style="font-size:11px;color:#5B6472">321 GB free of 953 GB</span>
+  </button>
+  <button class="nav vol">
+    <span style="display:flex;align-items:center;gap:9px;color:#1A1F2B;font-weight:500"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 14h.01M11 14h6"/></svg>Data (D:)</span>
+    <span class="track"><span style="width:34%;background:#3B82F6"></span></span>
+    <span style="font-size:11px;color:#5B6472">1.21 TB free of 1.82 TB</span>
+  </button>
+  <button class="nav vol">
+    <span style="display:flex;align-items:center;gap:9px;color:#1A1F2B;font-weight:500"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="6" y="3" width="12" height="18" rx="2"/><path d="M10 7h4"/></svg>Backup (E:) · USB</span>
+    <span class="track"><span style="width:81%;background:#14B8A6"></span></span>
+    <span style="font-size:11px;color:#5B6472">178 GB free of 931 GB</span>
+  </button>
+
+  <div class="sect">Analyze</div>
+  <button class="nav" aria-current="page" style="background:#fff;color:#111827;font-weight:600;box-shadow:0 1px 3px rgba(15,23,42,.1)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#6D4AFF" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M12 3v18M12 12h9M3 9h9"/></svg>Disk Map</button>
+  <button class="nav"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M10 13h6M10 17h4"/></svg>Largest Files</button>
+  <button class="nav"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Forgotten Files</button>
+  <button class="nav"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg>Duplicates</button>
+  <button class="nav"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg>History</button>
+
+  <div class="sect">Clean</div>
+  <button class="nav"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg><span style="flex:1">Junk Sweeper</span><span style="font-size:11px;font-weight:600;color:#B45309;background:#FFF4DE;padding:2px 7px;border-radius:10px">73.8 GB</span></button>
+  <button class="nav"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 12h13M13 7l5 5-5 5"/><path d="M21 4v16"/></svg>Move to Another Disk</button>
+  <button class="nav"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>Recycle Bin</button>
+
+  <div style="flex:1"></div>
+  <button class="nav"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>Settings</button>
+</nav>
+
+<main style="flex:999 1 560px;min-width:0;padding:16px 20px 0;display:flex;flex-direction:column;gap:14px">
+
+  <div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px">
+    <button aria-label="Up one level" style="width:32px;height:32px;border-radius:8px;border:1px solid rgba(15,23,42,.12);background:#fff;display:grid;place-items:center"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+    <div style="display:flex;align-items:center;gap:8px;font-size:14px;flex:1 1 260px">
+      <span style="color:#6B7280">This PC</span><span style="color:#9CA3AF">›</span>
+      <span style="font-weight:600;font-size:18px;color:#111827">Windows (C:)</span>
+    </div>
+    <div class="seg" role="group" aria-label="Color by" style="display:flex;padding:3px;border-radius:9px;background:rgba(15,23,42,.06)">
+      <button aria-pressed="true">Folder</button>
+      <button aria-pressed="false">Size heat</button>
+      <button aria-pressed="false">Age</button>
+      <button aria-pressed="false">File kind</button>
+    </div>
+    <button style="height:34px;padding:0 12px;border-radius:8px;border:1px solid rgba(15,23,42,.12);background:#fff;font-size:12px;color:#3D4554">Depth 3 ▾</button>
+    <button style="height:34px;padding:0 14px;border-radius:8px;border:0;background:#6D4AFF;color:#fff;font-size:12px;font-weight:600;display:flex;align-items:center;gap:7px;box-shadow:0 2px 8px rgba(109,74,255,.35)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7L20 8"/><path d="M20 3v5h-5"/></svg>Rescan</button>
+  </div>
+
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px">
+    <div class="card">
+      <div class="k">Used space</div>
+      <div class="v">632 GB <span style="font-size:13px;font-weight:500;color:#6B7280">of 953 GB</span></div>
+      <div class="track" style="height:6px"><span style="width:58.6%;background:#7C5CFF"></span><span style="width:7.7%;background:#F59E0B"></span></div>
+    </div>
+    <div class="card">
+      <div class="k">Free space</div>
+      <div class="v">321 GB</div>
+      <div class="s">33.7% of the drive · NTFS</div>
+    </div>
+    <div class="card" style="background:#FFF8EB;border-color:#F6D79A">
+      <div class="k" style="color:#92400E">Safe to clean</div>
+      <div class="v">73.8 GB</div>
+      <a href="#" style="font-size:12px;font-weight:600;color:#B45309;text-decoration:none">Open Junk Sweeper →</a>
+    </div>
+    <div class="card">
+      <div class="k">Last scan</div>
+      <div class="v">6.8 s</div>
+      <div class="s">2,418,306 files · 391,204 folders</div>
+    </div>
+  </div>
+
+  <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:9px 12px;border-radius:10px;background:#EEF4FF;border:1px solid #C7D8FA;font-size:13px;color:#1E3A8A">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#2563EB" stroke-width="1.8" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"/><path d="M12 9v4M12 16h.01"/></svg>
+    <span style="flex:1 1 300px">312 protected folders were skipped, so about 9 GB isn't shown. Restart Disky as administrator to include them.</span>
+    <button style="height:30px;padding:0 12px;border-radius:7px;border:1px solid #93B4F5;background:#fff;color:#1E3A8A;font-size:12px;font-weight:600">Restart as administrator</button>
+  </div>
+
+  <div style="display:flex;flex-wrap:wrap;gap:14px;flex:1">
+
+    <section class="panel" aria-label="Folders on Windows (C:)" style="flex:1 1 460px;min-width:0;height:548px;overflow:auto">
+      <table class="dt">
+        <thead><tr>
+          <th scope="col" style="width:46%">Name</th>
+          <th scope="col" style="width:16%;text-align:right">Size ▾</th>
+          <th scope="col" style="width:22%">Share</th>
+          <th scope="col" style="width:16%;text-align:right">Files</th>
+        </tr></thead>
+        <tbody>
+          <tr style="background:#F1EDFF">
+            <th scope="row" style="font-weight:600"><div class="nm"><span class="dot" style="background:#7C5CFF"></span>Users</div></th>
+            <td class="num" style="font-weight:600">412 GB</td>
+            <td><div class="share"><div class="bar"><div style="width:65%;background:#7C5CFF"></div></div><span>65.2%</span></div></td>
+            <td class="num muted">1.6 M</td>
+          </tr>
+          <tr>
+            <th scope="row"><div class="nm"><span class="dot" style="background:#14B8A6"></span>Program Files</div></th>
+            <td class="num">64.0 GB</td>
+            <td><div class="share"><div class="bar"><div style="width:10%;background:#14B8A6"></div></div><span>10.1%</span></div></td>
+            <td class="num muted">298 K</td>
+          </tr>
+          <tr>
+            <th scope="row"><div class="nm"><span class="dot" style="background:#14B8A6"></span>XboxGames</div></th>
+            <td class="num">41.0 GB</td>
+            <td><div class="share"><div class="bar"><div style="width:6.5%;background:#14B8A6"></div></div><span>6.5%</span></div></td>
+            <td class="num muted">12.1 K</td>
+          </tr>
+          <tr>
+            <th scope="row"><div class="nm"><span class="dot" style="background:#3B82F6"></span>Windows</div></th>
+            <td class="num">38.0 GB</td>
+            <td><div class="share"><div class="bar"><div style="width:6%;background:#3B82F6"></div></div><span>6.0%</span></div></td>
+            <td class="num muted">402 K</td>
+          </tr>
+          <tr>
+            <th scope="row"><div class="nm"><span class="dot" style="background:#14B8A6"></span>Program Files (x86)</div></th>
+            <td class="num">22.0 GB</td>
+            <td><div class="share"><div class="bar"><div style="width:3.5%;background:#14B8A6"></div></div><span>3.5%</span></div></td>
+            <td class="num muted">71.6 K</td>
+          </tr>
+          <tr>
+            <th scope="row"><div class="nm"><span class="dot" style="background:#F59E0B"></span>ProgramData</div></th>
+            <td class="num">18.0 GB</td>
+            <td><div class="share"><div class="bar"><div style="width:2.8%;background:#F59E0B"></div></div><span>2.8%</span></div></td>
+            <td class="num muted">27.3 K</td>
+          </tr>
+          <tr>
+            <th scope="row"><div class="nm"><span class="dot" style="background:#64748B"></span>pagefile.sys</div></th>
+            <td class="num">16.0 GB</td>
+            <td><div class="share"><div class="bar"><div style="width:2.5%;background:#64748B"></div></div><span>2.5%</span></div></td>
+            <td class="num muted">1</td>
+          </tr>
+          <tr>
+            <th scope="row"><div class="nm"><span class="dot" style="background:#64748B"></span>hiberfil.sys</div></th>
+            <td class="num">12.8 GB</td>
+            <td><div class="share"><div class="bar"><div style="width:2%;background:#64748B"></div></div><span>2.0%</span></div></td>
+            <td class="num muted">1</td>
+          </tr>
+          <tr>
+            <th scope="row"><div class="nm"><span class="dot" style="background:#F43F5E"></span>$Recycle.Bin</div></th>
+            <td class="num">6.2 GB</td>
+            <td><div class="share"><div class="bar"><div style="width:1%;background:#F43F5E"></div></div><span>1.0%</span></div></td>
+            <td class="num muted">1.3 K</td>
+          </tr>
+          <tr>
+            <th scope="row"><div class="nm"><span class="dot" style="background:#475569"></span>Recovery</div></th>
+            <td class="num">1.1 GB</td>
+            <td><div class="share"><div class="bar"><div style="width:.5%;background:#475569"></div></div><span>0.2%</span></div></td>
+            <td class="num muted">14</td>
+          </tr>
+          <tr>
+            <th scope="row" style="color:#5B6472"><div class="nm"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#B45309" stroke-width="2.2" role="img" aria-label="Protected"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>System Volume Information</div></th>
+            <td class="num muted">—</td>
+            <td><span style="font-size:12px;color:#6B7280">Needs administrator</span></td>
+            <td class="num muted">—</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="panel" aria-label="Disk map of Windows (C:)" style="flex:1.5 1 580px;min-width:0;height:548px;padding:10px;display:flex;flex-direction:column;gap:10px">
+      <div class="g" style="flex:1 1 0">
+
+        <!-- Users -->
+        <div class="f" style="flex:412 1 0;background:#ECE7FF">
+          <div class="fl" style="color:#3B2A8F">Users · 412 GB</div>
+          <div class="g" style="flex:1 1 0">
+            <div class="f" style="flex:171 1 0;background:#DDD4FF">
+              <div class="fl" style="color:#3B2A8F">AppData · 171 GB</div>
+              <div class="g col" style="flex:1 1 0">
+                <div class="f" style="flex:132 1 0;background:#CBBEFF">
+                  <div class="fl" style="color:#33247F">Local · 132 GB</div>
+                  <div class="g" style="flex:1 1 0">
+                    <div class="t sel" style="flex:52 1 0;background:#6A4BEF"><b>Docker</b><span>52.1 GB</span></div>
+                    <div class="g col" style="flex:42 1 0">
+                      <div class="t" style="flex:23 1 0;background:#5D41D6"><b>Temp</b><span>23.4 GB</span></div>
+                      <div class="t" style="flex:19 1 0;background:#5D41D6"><b>npm-cache</b><span>19.0 GB</span></div>
+                    </div>
+                    <div class="g col" style="flex:38 1 0">
+                      <div class="t" style="flex:14 1 0;background:#5539C7"><b>Google</b><span>14 GB</span></div>
+                      <div class="t" style="flex:12 1 0;background:#5539C7"><b>Microsoft</b><span>12 GB</span></div>
+                      <div class="t" style="flex:12 1 0;background:#5539C7"><b>Packages</b><span>12 GB</span></div>
+                    </div>
+                  </div>
+                </div>
+                <div class="g" style="flex:39 1 0">
+                  <div class="t" style="flex:33 1 0;background:#5539C7"><b>Roaming</b><span>33.0 GB</span></div>
+                  <div class="t" style="flex:6 1 0;background:#5539C7"><b>LocalLow</b></div>
+                </div>
+              </div>
+            </div>
+            <div class="g col" style="flex:241 1 0">
+              <div class="g" style="flex:146 1 0">
+                <div class="t" style="flex:82 1 0;background:#7C3AED"><b>Videos</b><span>82.4 GB</span></div>
+                <div class="f" style="flex:64 1 0;background:#DDD4FF">
+                  <div class="fl" style="color:#3B2A8F">Projects · 64 GB</div>
+                  <div class="g col" style="flex:1 1 0">
+                    <div class="t" style="flex:38 1 0;background:#6D28D9"><b>node_modules ×214</b><span>38.2 GB</span></div>
+                    <div class="g" style="flex:26 1 0">
+                      <div class="t" style="flex:14 1 0;background:#6D28D9"><b>.venv</b><span>14 GB</span></div>
+                      <div class="t" style="flex:12 1 0;background:#6D28D9"><b>src</b><span>12 GB</span></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="g" style="flex:95 1 0">
+                <div class="t" style="flex:41 1 0;background:#6D28D9"><b>Downloads</b><span>41.3 GB</span></div>
+                <div class="g col" style="flex:33 1 0">
+                  <div class="t" style="flex:18 1 0;background:#5B21B6"><b>Documents</b><span>18 GB</span></div>
+                  <div class="t" style="flex:15 1 0;background:#5B21B6"><b>OneDrive</b><span>15 GB</span></div>
+                </div>
+                <div class="g col" style="flex:21 1 0">
+                  <div class="t" style="flex:14 1 0;background:#4C1D95"><b>Public</b><span>14 GB</span></div>
+                  <div class="t" style="flex:7 1 0;background:#4C1D95"><b>Pictures</b></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Everything else -->
+        <div class="g col" style="flex:230 1 0">
+          <div class="g" style="flex:105 1 0">
+            <div class="f" style="flex:64 1 0;background:#D6F2EE">
+              <div class="fl" style="color:#0F5E57">Program Files · 64 GB</div>
+              <div class="g" style="flex:1 1 0">
+                <div class="t" style="flex:21 1 0;background:#0F766E"><b>Adobe</b><span>21 GB</span></div>
+                <div class="g col" style="flex:23 1 0">
+                  <div class="t" style="flex:14 1 0;background:#0F766E"><b>JetBrains</b><span>14 GB</span></div>
+                  <div class="t" style="flex:9 1 0;background:#0F766E"><b>NVIDIA</b></div>
+                </div>
+                <div class="t" style="flex:20 1 0;background:#115E59"><b>Other</b><span>20 GB</span></div>
+              </div>
+            </div>
+            <div class="t" style="flex:41 1 0;background:#0E7490"><b>XboxGames</b><span>41.0 GB</span></div>
+          </div>
+          <div class="g" style="flex:60 1 0">
+            <div class="f" style="flex:38 1 0;background:#DCE7FC">
+              <div class="fl" style="color:#1E3A8A">Windows · 38 GB</div>
+              <div class="g" style="flex:1 1 0">
+                <div class="t" style="flex:14 1 0;background:#1D4ED8"><b>WinSxS</b><span>14 GB</span></div>
+                <div class="g col" style="flex:24 1 0">
+                  <div class="t" style="flex:9 1 0;background:#1D4ED8"><b>System32</b></div>
+                  <div class="t" style="flex:15 1 0;background:#1E40AF"><b>Other</b></div>
+                </div>
+              </div>
+            </div>
+            <div class="t" style="flex:22 1 0;background:#0F766E"><b>Program Files (x86)</b><span>22 GB</span></div>
+          </div>
+          <div class="g" style="flex:55 1 0">
+            <div class="t" style="flex:18 1 0;background:#B45309"><b>ProgramData</b><span>18 GB</span></div>
+            <div class="t" style="flex:16 1 0;background:#475569"><b>pagefile.sys</b><span>16 GB</span></div>
+            <div class="t" style="flex:13 1 0;background:#475569"><b>hiberfil.sys</b></div>
+            <div class="g col" style="flex:8 1 0">
+              <div class="t" style="flex:6 1 0;background:#BE123C"><b>Recycle</b></div>
+              <div class="t" style="flex:2 1 0;background:#94A3B8;padding:0"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div style="display:flex;flex-wrap:wrap;align-items:center;gap:16px;font-size:12px;color:#5B6472">
+        <span class="lg"><i style="background:#7C5CFF"></i>Users</span>
+        <span class="lg"><i style="background:#14B8A6"></i>Apps &amp; games</span>
+        <span class="lg"><i style="background:#3B82F6"></i>Windows</span>
+        <span class="lg"><i style="background:#F59E0B"></i>App data</span>
+        <span class="lg"><i style="background:#64748B"></i>System files</span>
+        <span class="lg"><i style="background:#F43F5E"></i>Recycle Bin</span>
+        <span style="flex:1"></span>
+        <span style="color:#6B7280">Click to zoom in · Backspace to go up</span>
+      </div>
+    </section>
+  </div>
+
+  <footer style="height:34px;display:flex;align-items:center;gap:16px;border-top:1px solid rgba(15,23,42,.07);font-size:12px;color:#6B7280;flex-wrap:wrap">
+    <span>Read 632 GB from the NTFS master file table in 6.8 s</span>
+    <span style="flex:1"></span>
+    <span style="color:#3D4554">Selected: C:\Users\alex\AppData\Local\Docker · <b style="color:#111827">52.1 GB</b> · last changed 2 days ago</span>
+  </footer>
+</main>
+</div>
+</div>
+</body>
+</html>
