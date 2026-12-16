@@ -27,7 +27,7 @@ memory than a browser tab.
 | 🗺️ **A map you can explore** | A squarified treemap nested three levels deep. Click any folder to zoom in, Backspace to come back out. |
 | 🎨 **Four ways to colour it** | By top-level folder, by size, by age, or by file kind. |
 | 🔍 **Instant search** | Type two letters to search every file and folder name on the drive. |
-| 🔒 **Read-only** | Disky only reads your drives. It never changes or deletes anything. |
+| ♻️ **Safe clean-up** | Files you choose go to the Recycle Bin, never straight to deletion, and Windows and program files are locked. |
 
 ## Features
 
@@ -43,6 +43,13 @@ memory than a browser tab.
   - **Click any group to filter**: the list shows only those files, and every tile without them fades away, so you can see where they live. Double-click a file to jump to its folder.
 - **Small items stay readable.** Thousands of tiny files are merged into one grey "N small items" tile instead of becoming an unreadable mosaic.
 - **Show in Explorer** opens the selected file or folder in File Explorer.
+
+### Largest Files and Forgotten Files
+- **Largest Files** lists the 1,000 biggest files on the drive.
+- **Forgotten Files** finds big files nobody has changed in 6 months, 1, 2 or 3 years, at least 1, 10 or 100 MB each, with the total they take up.
+- Tick files (or all of them) and **Move to Recycle Bin**. Disky shows what will be moved and how much space it frees before anything happens, and you can restore files from the Recycle Bin. If a file is too big for the Recycle Bin, Windows asks before deleting it for good.
+- **Windows and program files are hidden** by default. Shown, they're locked and can't be selected.
+- Double-click a file to show it in File Explorer.
 
 ### Room for the map
 - **Collapsible sidebar** that shrinks to a slim strip of icons.
@@ -178,8 +185,7 @@ in any browser. The app recreates it in Slint, with a few principles:
 - [x] Disk Map: treemap, table, colour modes, depth, search
 - [x] NTFS Master File Table scanner, parallel walker for other file systems
 - [x] Collapsible sidebar, hideable cards, full map mode
-- [ ] **Largest Files**: the biggest files on the drive in one list
-- [ ] **Forgotten Files**: big files nobody has opened in months or years
+- [x] **Largest Files** and **Forgotten Files**, with Recycle Bin clean-up
 - [ ] **Duplicates**: identical files found by content (size, then a quick hash, then a full hash)
 - [ ] **Junk Sweeper**: temp files, caches, logs, Windows Update leftovers, `node_modules`, with previews and Recycle Bin safety
 - [ ] **Move to Another Disk**: move big folders and leave a link so apps keep working
@@ -192,7 +198,8 @@ in any browser. The app recreates it in Slint, with a few principles:
 ### Why does Disky need administrator rights?
 Reading the Master File Table means opening the volume directly, which Windows
 only allows administrators to do. That's what makes the scan take seconds
-instead of minutes. Disky opens volumes **read-only** and never writes to them.
+instead of minutes. Disky opens volumes **read-only**. The only change it ever
+makes is moving files you've chosen to the Recycle Bin, after asking.
 
 ### What are `$MFT`, `$LogFile`, `$Secure` and the other `$` items?
 They're NTFS's own system files, normally hidden in Explorer. They genuinely

@@ -14,6 +14,85 @@ fn main() -> Result<(), slint::PlatformError> {
     ui.set_sidebar_collapsed(has("collapsed"));
     ui.set_cards_hidden(has("nocards"));
     ui.set_map_full(has("full"));
+    if has("files") || has("confirm") {
+        // The Forgotten Files page with sample rows.
+        let c = |v: u32| Color::from_rgb_u8((v >> 16) as u8, (v >> 8) as u8, v as u8);
+        let rows: Vec<FileRow> = [
+            (
+                "ubuntu-22.04-desktop.iso",
+                r"C:\Users\me\Downloads",
+                "4.69 GB",
+                "2 years ago",
+                0xB45309,
+                true,
+                false,
+            ),
+            (
+                "holiday-2021.mp4",
+                r"C:\Users\me\Videos",
+                "2.10 GB",
+                "3 years ago",
+                0x7C3AED,
+                true,
+                false,
+            ),
+            (
+                "old-backup.zip",
+                r"C:\Users\me\Documents\Backups",
+                "1.32 GB",
+                "1 year ago",
+                0xB45309,
+                false,
+                false,
+            ),
+            (
+                "setup-tools.msi",
+                r"C:\Users\me\Downloads",
+                "412 MB",
+                "2 years ago",
+                0x475569,
+                false,
+                false,
+            ),
+            (
+                "WindowsUpdate.etl",
+                r"C:\Windows\Logs",
+                "96.0 MB",
+                "1 year ago",
+                0x0F766E,
+                false,
+                true,
+            ),
+        ]
+        .iter()
+        .enumerate()
+        .map(|(i, (n, f, s, a, col, ch, lk))| FileRow {
+            node: i as i32,
+            name: (*n).into(),
+            folder: (*f).into(),
+            size: (*s).into(),
+            changed: (*a).into(),
+            dot: c(*col),
+            checked: *ch,
+            locked: *lk,
+        })
+        .collect();
+        ui.set_file_rows(ModelRc::new(VecModel::from(rows)));
+        ui.set_files_title("Forgotten Files".into());
+        ui.set_files_sub(
+            "1,284 files, 18.4 GB in all, not changed in over a year and at least 10 MB each"
+                .into(),
+        );
+        ui.set_files_selection("2 selected · 6.79 GB".into());
+        ui.set_files_any_checked(true);
+        ui.set_show_system(true);
+        ui.set_page(2);
+        if has("confirm") {
+            ui.set_confirm_title("Move 2 files to the Recycle Bin?".into());
+            ui.set_confirm_text("This frees about 6.79 GB. You can restore them from the Recycle Bin until you empty it.\n\n• ubuntu-22.04-desktop.iso  (4.69 GB)\n• holiday-2021.mp4  (2.10 GB)".into());
+            ui.set_confirm_open(true);
+        }
+    }
     if has("age") {
         // The Age page, with "1 – 3 years" chosen.
         let ages = [

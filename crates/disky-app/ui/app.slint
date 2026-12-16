@@ -57,6 +57,17 @@ export struct BucketItem {
     empty: bool,
 }
 
+export struct FileRow {
+    node: int,
+    name: string,
+    folder: string,
+    size: string,
+    changed: string,
+    dot: color,
+    checked: bool,
+    locked: bool,
+}
+
 export struct LegendItem {
     name: string,
     swatch: color,
@@ -82,6 +93,7 @@ global Icons {
     out property <string> sidebar: "M5 4 H19 A2 2 0 0 1 21 6 V18 A2 2 0 0 1 19 20 H5 A2 2 0 0 1 3 18 V6 A2 2 0 0 1 5 4 Z M9 4 V20";
     out property <string> cards: "M5 4 H19 A2 2 0 0 1 21 6 V18 A2 2 0 0 1 19 20 H5 A2 2 0 0 1 3 18 V6 A2 2 0 0 1 5 4 Z M3 10 H21 M9 4 V10 M15 4 V10";
     out property <string> expand: "M15 3 H21 V9 M9 21 H3 V15 M21 3 L14 10 M3 21 L10 14";
+    out property <string> lock: "M7 11 V8 A5 5 0 0 1 17 8 V11 M5 11 H19 V21 H5 Z";
     out property <string> shrink: "M4 14 H10 V20 M20 10 H14 V4 M14 10 L21 3 M3 21 L10 14";
 }
 
@@ -303,7 +315,7 @@ component ToolButton inherits Rectangle {
     row := HorizontalLayout {
         alignment: center;
         spacing: 6px;
-        VerticalLayout {
+        if root.icon != "" : VerticalLayout {
             alignment: center;
             Icon { commands: root.icon; width: 14px; height: 14px; stroke-width: 1.9px; tint: root.on ? #5B3DE0 : #3D4554; }
         }
@@ -315,11 +327,15 @@ component PrimaryButton inherits Rectangle {
     in property <string> text;
     in property <string> icon;
     in property <bool> enabled: true;
+    // Red, for actions that remove files.
+    in property <bool> danger;
     callback clicked;
     height: 28px;
     width: row.preferred-width + 22px;
     border-radius: 7px;
-    background: !enabled ? #B9A8FF : (ta.pressed ? #5B3DE0 : (ta.has-hover ? #7A5CFF : #6D4AFF));
+    background: danger
+        ? (!enabled ? #FCA5A5 : (ta.pressed ? #B91C1C : (ta.has-hover ? #EF4444 : #DC2626)))
+        : (!enabled ? #B9A8FF : (ta.pressed ? #5B3DE0 : (ta.has-hover ? #7A5CFF : #6D4AFF)));
     accessible-role: button;
     accessible-label: root.text;
     ta := TouchArea {
@@ -508,6 +524,123 @@ component BucketRow inherits Rectangle {
     }
 }
 
+component CheckBox inherits Rectangle {
+    in property <bool> checked;
+    callback clicked;
+    width: 16px;
+    height: 16px;
+    border-radius: 4px;
+    background: checked ? #6D4AFF : #FFFFFF;
+    border-width: checked ? 0px : 1.5px;
+    border-color: ta.has-hover ? #6D4AFF : #0F172A40;
+    accessible-role: checkbox;
+    accessible-checked: checked;
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    if root.checked : Path {
+        x: 2px;
+        y: 2px;
+        width: 12px;
+        height: 12px;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: "M5 12 L10 17 L19 7";
+        stroke: #FFFFFF;
+        stroke-width: 2.6px;
+        fill: transparent;
+    }
+}
+
+// A file on the Largest Files and Forgotten Files pages. Click to select it,
+// double-click to show it in File Explorer. Locked files (inside Windows or
+// program folders) can't be selected.
+component FileRowItem inherits Rectangle {
+    in property <FileRow> entry;
+    callback toggled;
+    callback opened;
+    height: 30px;
+    background: entry.checked ? #F1EDFF : (ta.has-hover && !entry.locked ? #F7F8FB : transparent);
+    ta := TouchArea {
+        mouse-cursor: root.entry.locked ? MouseCursor.default : MouseCursor.pointer;
+        clicked => { root.toggled(); }
+        double-clicked => { root.opened(); }
+    }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 10px;
+        VerticalLayout {
+            alignment: center;
+            width: 16px;
+            if !root.entry.locked : CheckBox {
+                checked: root.entry.checked;
+                clicked => { root.toggled(); }
+            }
+            if root.entry.locked : Icon { commands: Icons.lock; width: 15px; height: 15px; tint: #9CA3AF; }
+        }
+        HorizontalLayout {
+            horizontal-stretch: 34;
+            min-width: 0px;
+            preferred-width: 0px;
+            spacing: 8px;
+            VerticalLayout {
+                alignment: center;
+                Rectangle { width: 7px; height: 7px; border-radius: 2px; background: root.entry.dot; }
+            }
+            Text {
+                text: root.entry.name;
+                vertical-alignment: center;
+                font-size: 12px;
+                font-weight: 500;
+                color: root.entry.locked ? #6B7280 : #1A1F2B;
+                overflow: elide;
+                horizontal-stretch: 1;
+                min-width: 0px;
+            }
+        }
+        Text {
+            text: root.entry.folder;
+            vertical-alignment: center;
+            font-size: 11px;
+            color: #6B7280;
+            overflow: elide;
+            horizontal-stretch: 44;
+            min-width: 0px;
+            preferred-width: 0px;
+        }
+        Text {
+            text: root.entry.size;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            font-size: 12px;
+            font-weight: 600;
+            color: #1A1F2B;
+            horizontal-stretch: 10;
+            min-width: 0px;
+            preferred-width: 0px;
+        }
+        Text {
+            text: root.entry.changed;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            font-size: 11px;
+            color: #5B6472;
+            horizontal-stretch: 12;
+            min-width: 0px;
+            preferred-width: 0px;
+        }
+    }
+    Rectangle {
+        x: 0;
+        y: parent.height - 1px;
+        width: parent.width;
+        height: 1px;
+        background: #0F172A0D;
+    }
+}
+
 component HeaderCell inherits Text {
     font-size: 10px;
     font-weight: 600;
@@ -551,6 +684,21 @@ export component AppWindow inherits Window {
     // The breakdown on the Size heat, Age and Kind pages (empty on Folder).
     in property <[BucketItem]> buckets;
     in property <string> buckets-title;
+    // Largest Files and Forgotten Files pages.
+    in property <[FileRow]> file-rows;
+    in property <string> files-title;
+    in property <string> files-sub;
+    in property <string> files-selection;
+    in property <string> files-note;
+    in property <bool> files-any-checked;
+    in property <bool> files-all-checked;
+    in property <bool> deleting;
+    in-out property <int> forgotten-age: 1;
+    in-out property <int> forgotten-min: 1;
+    in-out property <bool> show-system: false;
+    in-out property <bool> confirm-open;
+    in property <string> confirm-title;
+    in property <string> confirm-text;
     in property <bool> scanning;
     in property <float> progress;
     in property <string> progress-text;
@@ -578,6 +726,16 @@ export component AppWindow inherits Window {
     callback search-changed(string);
     callback show-in-explorer();
     callback bucket-clicked(int);
+    callback page-changed(int);
+    callback files-filters-changed();
+    callback file-toggled(int);
+    callback file-opened(int);
+    callback files-check-all(bool);
+    callback files-delete();
+    callback confirm-delete();
+    callback cancel-delete();
+
+    changed page => { root.page-changed(self.page); }
 
     init => { keys.focus(); }
 
@@ -606,6 +764,13 @@ export component AppWindow inherits Window {
             if (event.text == "f" || event.text == "F" || event.text == Key.F11) {
                 root.map-full = !root.map-full;
                 return accept;
+            }
+            if (event.text == Key.Escape && root.confirm-open) {
+                root.cancel-delete();
+                return accept;
+            }
+            if (root.page == 1 || root.page == 2) {
+                return reject;
             }
             if (event.text == Key.Escape && root.map-full) {
                 root.map-full = false;
@@ -689,8 +854,13 @@ export component AppWindow inherits Window {
             }
 
             // ── Main content ───────────────────────────────────────
+            // The Disk Map always stays underneath (its map area must exist for
+            // the size bindings); the file pages are drawn over it.
+            Rectangle {
+            horizontal-stretch: 1;
             VerticalLayout {
-                horizontal-stretch: 1;
+                width: parent.width;
+                height: parent.height;
                 padding: 10px;
                 padding-top: 8px;
                 padding-bottom: 0px;
@@ -1028,7 +1198,7 @@ export component AppWindow inherits Window {
                     }
 
                     // Pages that are not built yet.
-                    if root.page != 0 && !root.map-full : Rectangle {
+                    if root.page > 2 && !root.map-full : Rectangle {
                         background: #FFFFFF;
                         border-radius: 10px;
                         border-width: 1px;
@@ -1100,6 +1270,266 @@ export component AppWindow inherits Window {
                                     Text { text: "Show in Explorer"; font-size: 11px; font-weight: 600; color: #5B3DE0; vertical-alignment: center; }
                                 }
                             }
+                        }
+                    }
+                }
+            }
+
+            // ── Largest Files and Forgotten Files ───────────────────
+            if root.page == 1 || root.page == 2 : Rectangle {
+                background: #F6F7FB;
+                TouchArea { }
+                VerticalLayout {
+                    padding: 12px;
+                    padding-top: 10px;
+                    spacing: 8px;
+
+                    HorizontalLayout {
+                        spacing: 10px;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 2px;
+                            Text { text: root.files-title; font-size: 18px; font-weight: 700; color: #111827; }
+                            Text { text: root.files-sub; font-size: 12px; color: #5B6472; overflow: elide; }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            ToolButton {
+                                icon: Icons.lock;
+                                text: root.show-system ? "Windows & app files shown (locked)" : "Show Windows & app files";
+                                on: root.show-system;
+                                clicked => {
+                                    root.show-system = !root.show-system;
+                                    root.files-filters-changed();
+                                }
+                            }
+                        }
+                    }
+
+                    if root.page == 2 : HorizontalLayout {
+                        alignment: start;
+                        spacing: 8px;
+                        Text { text: "Not changed in over"; font-size: 12px; color: #3D4554; vertical-alignment: center; }
+                        Rectangle {
+                            border-radius: 7px;
+                            background: #0F172A0F;
+                            HorizontalLayout {
+                                padding: 2px;
+                                spacing: 2px;
+                                for label[i] in ["6 months", "1 year", "2 years", "3 years"] : SegButton {
+                                    text: label;
+                                    active: root.forgotten-age == i;
+                                    clicked => {
+                                        root.forgotten-age = i;
+                                        root.files-filters-changed();
+                                    }
+                                }
+                            }
+                        }
+                        Rectangle { width: 8px; }
+                        Text { text: "At least"; font-size: 12px; color: #3D4554; vertical-alignment: center; }
+                        Rectangle {
+                            border-radius: 7px;
+                            background: #0F172A0F;
+                            HorizontalLayout {
+                                padding: 2px;
+                                spacing: 2px;
+                                for label[i] in ["1 MB", "10 MB", "100 MB"] : SegButton {
+                                    text: label;
+                                    active: root.forgotten-min == i;
+                                    clicked => {
+                                        root.forgotten-min = i;
+                                        root.files-filters-changed();
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if root.files-note != "" : Rectangle {
+                        border-radius: 8px;
+                        background: #ECFDF5;
+                        border-width: 1px;
+                        border-color: #A7F3D0;
+                        HorizontalLayout {
+                            padding: 7px;
+                            padding-left: 10px;
+                            Text { text: root.files-note; font-size: 12px; color: #065F46; wrap: word-wrap; horizontal-stretch: 1; }
+                        }
+                    }
+
+                    Rectangle {
+                        vertical-stretch: 1;
+                        background: #FFFFFF;
+                        border-radius: 10px;
+                        border-width: 1px;
+                        border-color: #0F172A14;
+                        clip: true;
+                        VerticalLayout {
+                            Rectangle {
+                                height: 30px;
+                                HorizontalLayout {
+                                    padding-left: 10px;
+                                    padding-right: 22px;
+                                    spacing: 10px;
+                                    VerticalLayout {
+                                        alignment: center;
+                                        width: 16px;
+                                        CheckBox {
+                                            checked: root.files-all-checked;
+                                            accessible-label: "Select all";
+                                            clicked => { root.files-check-all(!root.files-all-checked); }
+                                        }
+                                    }
+                                    HeaderCell { text: "NAME"; horizontal-stretch: 34; }
+                                    HeaderCell { text: "FOLDER"; horizontal-stretch: 44; }
+                                    HeaderCell { text: "SIZE ▾"; horizontal-stretch: 10; horizontal-alignment: right; }
+                                    HeaderCell { text: "CHANGED"; horizontal-stretch: 12; horizontal-alignment: right; }
+                                }
+                                Rectangle {
+                                    x: 0;
+                                    y: parent.height - 1px;
+                                    width: parent.width;
+                                    height: 1px;
+                                    background: #0F172A14;
+                                }
+                            }
+                            ListView {
+                                vertical-stretch: 1;
+                                for f in root.file-rows : FileRowItem {
+                                    entry: f;
+                                    toggled => { root.file-toggled(f.node); }
+                                    opened => { root.file-opened(f.node); }
+                                }
+                            }
+                        }
+                        if root.file-rows.length == 0 : Text {
+                            y: 30px;
+                            width: parent.width;
+                            height: parent.height - 30px;
+                            text: root.scanning ? root.progress-text : "No files match these filters.";
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            font-size: 13px;
+                            color: #6B7280;
+                        }
+                    }
+
+                    Rectangle {
+                        height: 44px;
+                        background: #FFFFFF;
+                        border-radius: 10px;
+                        border-width: 1px;
+                        border-color: #0F172A14;
+                        HorizontalLayout {
+                            padding-left: 12px;
+                            padding-right: 8px;
+                            spacing: 10px;
+                            Text {
+                                text: root.files-selection;
+                                font-size: 12px;
+                                font-weight: root.files-any-checked ? 600 : 400;
+                                color: #1A1F2B;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                horizontal-stretch: 1;
+                                min-width: 0px;
+                            }
+                            Text {
+                                text: "Double-click a file to show it in Explorer";
+                                font-size: 11px;
+                                color: #6B7280;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                min-width: 0px;
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                ToolButton {
+                                    text: "Clear";
+                                    enabled: root.files-any-checked && !root.deleting;
+                                    clicked => { root.files-check-all(false); }
+                                }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                PrimaryButton {
+                                    danger: true;
+                                    icon: Icons.trash;
+                                    text: root.deleting ? "Moving…" : "Move to Recycle Bin";
+                                    enabled: root.files-any-checked && !root.deleting;
+                                    clicked => { root.files-delete(); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            }
+        }
+
+        // ── "Move to the Recycle Bin?" ──────────────────────────────
+        if root.confirm-open : Rectangle {
+            background: #0F172A59;
+            TouchArea { }
+            Rectangle {
+                width: 460px;
+                height: dialog.preferred-height;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                background: #FFFFFF;
+                border-radius: 12px;
+                drop-shadow-blur: 30px;
+                drop-shadow-offset-y: 8px;
+                drop-shadow-color: #0F172A40;
+                dialog := VerticalLayout {
+                    padding: 20px;
+                    spacing: 12px;
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Rectangle {
+                            width: 34px;
+                            height: 34px;
+                            border-radius: 17px;
+                            background: #FEE2E2;
+                            Icon {
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                commands: Icons.trash;
+                                tint: #DC2626;
+                                width: 17px;
+                                height: 17px;
+                            }
+                        }
+                        Text {
+                            text: root.confirm-title;
+                            font-size: 15px;
+                            font-weight: 700;
+                            color: #111827;
+                            vertical-alignment: center;
+                            wrap: word-wrap;
+                            horizontal-stretch: 1;
+                            min-width: 0px;
+                        }
+                    }
+                    Text {
+                        text: root.confirm-text;
+                        font-size: 12px;
+                        color: #3D4554;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        alignment: end;
+                        spacing: 8px;
+                        ToolButton {
+                            text: "Cancel";
+                            clicked => { root.cancel-delete(); }
+                        }
+                        PrimaryButton {
+                            danger: true;
+                            icon: Icons.trash;
+                            text: "Move to Recycle Bin";
+                            clicked => { root.confirm-delete(); }
                         }
                     }
                 }

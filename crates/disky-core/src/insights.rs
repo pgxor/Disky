@@ -256,6 +256,78 @@ pub fn analyze(
     out
 }
 
+/// Result of `find_files`.
+#[derive(Debug, Default)]
+pub struct Found {
+    /// The largest matching files, largest first.
+    pub top: Vec<u32>,
+    /// Every matching file, not only the ones in `top`.
+    pub files: u64,
+    pub bytes: u64,
+}
+
+/// Finds the largest files under `view` that `keep` accepts, leaving out
+/// everything inside the `skip` folders. One forward pass, like `analyze`.
+pub fn find_files(
+    t: &Tree,
+    view: u32,
+    skip: &[u32],
+    max_top: usize,
+    keep: impl Fn(u32, &crate::tree::Node) -> bool,
+) -> Found {
+    const OUTSIDE: u8 = 0;
+    const INSIDE: u8 = 1;
+    const SKIPPED: u8 = 2;
+    let mut out = Found::default();
+    let nodes = t.all();
+    let len = nodes.len() as u32;
+    if view >= len {
+        return out;
+    }
+    let mut state = vec![OUTSIDE; (len - view) as usize];
+    for &n in skip {
+        if n >= view && n < len {
+            state[(n - view) as usize] = SKIPPED;
+        }
+    }
+    if state[0] == OUTSIDE {
+        state[0] = INSIDE;
+    }
+    let mut heap: BinaryHeap<Reverse<(u64, u32)>> = BinaryHeap::with_capacity(max_top + 1);
+    for (i, n) in nodes.iter().enumerate().skip(view as usize + 1) {
+        let p = n.parent;
+        if p < view || p == crate::NONE {
+            continue;
+        }
+        let i = i as u32;
+        let ps = state[(p - view) as usize];
+        let own = &mut state[(i - view) as usize];
+        if ps != INSIDE {
+            *own = if ps == SKIPPED { SKIPPED } else { OUTSIDE };
+            continue;
+        }
+        if *own == SKIPPED {
+            continue;
+        }
+        *own = INSIDE;
+        if n.is_dir() || !keep(i, n) {
+            continue;
+        }
+        out.files += 1;
+        out.bytes += n.size;
+        if heap.len() < max_top {
+            heap.push(Reverse((n.size, i)));
+        } else if heap.peek().is_some_and(|m| (n.size, i) > m.0) {
+            heap.pop();
+            heap.push(Reverse((n.size, i)));
+        }
+    }
+    let mut top: Vec<(u64, u32)> = heap.into_iter().map(|Reverse(x)| x).collect();
+    top.sort_unstable_by(|a, b| b.cmp(a));
+    out.top = top.into_iter().map(|x| x.1).collect();
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -263,6 +335,29 @@ mod tests {
 
     const NOW: i64 = 2_000_000_000;
     const DAY: u32 = 86_400;
+
+    #[test]
+    fn finds_old_large_files_outside_skipped_folders() {
+        let mut t = Tree::new("C:");
+        let now = NOW as u32;
+        let win = t.add(ROOT, "Windows", true, 0, 0, 0);
+        t.add(win, "old.dll", false, 500 * MB, 0, now - 900 * DAY);
+        let users = t.add(ROOT, "Users", true, 0, 0, 0);
+        let old = t.add(users, "old.zip", false, 200 * MB, 0, now - 900 * DAY);
+        t.add(users, "new.zip", false, 900 * MB, 0, now - DAY);
+        t.add(users, "tiny.txt", false, 10, 0, now - 900 * DAY);
+        t.finish();
+        let cutoff = now - 365 * DAY;
+        let f = find_files(&t, ROOT, &[win], 10, |_, n| {
+            n.mtime > 0 && n.mtime < cutoff && n.size >= MB
+        });
+        assert_eq!(f.top, vec![old]);
+        assert_eq!(f.files, 1);
+        assert_eq!(f.bytes, 200 * MB);
+        let all = find_files(&t, ROOT, &[], 2, |_, _| true);
+        assert_eq!(all.files, 4);
+        assert_eq!(all.top.len(), 2);
+    }
 
     #[test]
     fn classifies() {

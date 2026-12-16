@@ -69,6 +69,8 @@ The workspace has two crates.
   - The map is re-laid out whenever the window size changes. A 120 ms timer polls `map-width`/`map-height`, so the UI doesn't need a resize callback.
 - Search compares ASCII bytes without case sensitivity and is debounced with a generation counter.
 
+**`src/files.rs`** runs the Largest Files and Forgotten Files pages (sidebar pages 1 and 2) using `insights::find_files`. Top-level Windows and program folders, and `$` NTFS items, are skipped, or listed but locked, so they can never be selected. **`src/trash.rs`** is the only code that changes the disk. It moves files to the Recycle Bin with `SHFileOperationW` (`FOF_ALLOWUNDO | FOF_WANTNUKEWARNING`), after the in-app confirmation dialog. It only passes paths that still exist, because one missing path makes Windows cancel the whole batch. The mapped tree is read-only, so moved files go into `App::removed` and stay on the map until the next rescan. The file pages are drawn over the Disk Map in `app.slint`, which keeps `map-area` outside any `if`.
+
 **`src/colors.rs`** holds the colour families, one per top-level folder, plus the heat, age and kind palettes. Every leaf colour must keep WCAG AA contrast (4.5:1) with white text.
 
 ### Memory decisions not to undo

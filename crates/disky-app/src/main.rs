@@ -3,9 +3,11 @@
 
 mod admin;
 mod colors;
+mod files;
+mod trash;
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -50,6 +52,21 @@ struct App {
     bucket: i32,
     /// Breakdown and largest files of the current view, for those pages.
     list: Option<Insights>,
+
+    // The Largest Files and Forgotten Files pages (see files.rs).
+    page: i32,
+    /// The files listed, largest first.
+    files: Vec<u32>,
+    /// Listed files inside Windows or program folders: they can't be selected.
+    locked: HashSet<u32>,
+    checked: HashSet<u32>,
+    /// Files moved to the Recycle Bin since the last scan.
+    removed: HashSet<u32>,
+    forgotten_age: i32,
+    forgotten_min: i32,
+    show_system: bool,
+    deleting: bool,
+    files_note: String,
 }
 
 impl App {
@@ -73,6 +90,16 @@ impl App {
             hits: None,
             bucket: -1,
             list: None,
+            page: 0,
+            files: Vec::new(),
+            locked: HashSet::new(),
+            checked: HashSet::new(),
+            removed: HashSet::new(),
+            forgotten_age: 1,
+            forgotten_min: 1,
+            show_system: false,
+            deleting: false,
+            files_note: String::new(),
         }
     }
 }
@@ -122,6 +149,7 @@ fn main() -> Result<(), slint::PlatformError> {
     });
 
     wire_callbacks(&ui);
+    files::wire(&ui);
 
     // Lay the map out again whenever its area changes size.
     let resize_timer = Timer::default();
@@ -312,11 +340,7 @@ fn wire_callbacks(ui: &AppWindow) {
             if a.selected == NONE {
                 return;
             }
-            let path = with_volume_root(t.path(a.selected));
-            use std::os::windows::process::CommandExt;
-            let _ = std::process::Command::new("explorer.exe")
-                .raw_arg(format!("/select,\"{path}\""))
-                .spawn();
+            files::reveal(&with_volume_root(t.path(a.selected)));
         });
     });
 }
@@ -334,7 +358,7 @@ fn with_volume_root(p: String) -> String {
 
 fn start_scan(ui: &AppWindow) {
     let Some(vol) = with_app(|a| {
-        if a.scanning || a.volumes.is_empty() {
+        if a.scanning || a.deleting || a.volumes.is_empty() {
             return None;
         }
         a.scanning = true;
@@ -360,6 +384,7 @@ fn start_scan(ui: &AppWindow) {
     ui.set_rows(model(Vec::new()));
     ui.set_tiles(model(Vec::new()));
     ui.set_buckets(model(Vec::new()));
+    with_app(|a| files::reset(ui, a));
 
     let ui_weak = ui.as_weak();
     std::thread::spawn(move || {
@@ -427,6 +452,9 @@ fn start_scan(ui: &AppWindow) {
                 }
                 ui.set_scanning(false);
                 refresh_view(&ui, a);
+                if files::is_files_page(a.page) {
+                    files::refresh(&ui, a);
+                }
             });
         });
     });
