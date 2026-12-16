@@ -1,6 +1,7 @@
 //! Disky's engine: scanning, the in-memory file tree and the treemap layout.
 //! It has no UI code, so any front end can sit on top of it. Windows only.
 
+pub mod insights;
 mod mapped;
 pub mod tree;
 pub mod treemap;

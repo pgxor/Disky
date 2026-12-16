@@ -35,11 +35,12 @@ memory than a browser tab.
 - **Treemap and table side by side.** Folders are drawn as boxes with their contents inside, and the table lists the current folder's items by size, share and file count. Click a row to highlight it on the map, double-click a folder to open it.
 - **Zoom anywhere.** Click a folder box to zoom in, use the breadcrumb path to jump back to any level, or press Backspace to go up one.
 - **Depth control.** Choose how many folder levels are nested inside each other (1–6).
-- **Colour modes:**
+- **Four pages, one map:**
   - **Folder**: every top-level folder gets its own colour family, so you can follow it as you zoom.
-  - **Size heat**: the bigger an item's share, the hotter its colour.
-  - **Age**: from "this week" to "older than three years", based on the last time anything inside changed.
-  - **Kind**: video, images, audio, documents, archives, apps, disk images and data.
+  - **Size heat**: files grouped into size classes (over 1 GB, 100 MB – 1 GB, …) with the 500 largest files listed; the map runs from cool to hot by size.
+  - **Age**: files grouped by when they last changed, from "this week" to "older than three years". Folder tiles take the colour of the age that holds most of their bytes.
+  - **Kind**: video, images, audio, documents, archives, apps, disk images and data, with folder tiles coloured by what they mostly contain.
+  - **Click any group to filter**: the list shows only those files, and every tile without them fades away, so you can see where they live. Double-click a file to jump to its folder.
 - **Small items stay readable.** Thousands of tiny files are merged into one grey "N small items" tile instead of becoming an unreadable mosaic.
 - **Show in Explorer** opens the selected file or folder in File Explorer.
 

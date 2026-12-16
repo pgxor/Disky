@@ -46,6 +46,17 @@ export struct Crumb {
     last: bool,
 }
 
+export struct BucketItem {
+    name: string,
+    size: string,
+    count: string,
+    share: float,
+    share-text: string,
+    swatch: color,
+    selected: bool,
+    empty: bool,
+}
+
 export struct LegendItem {
     name: string,
     swatch: color,
@@ -441,6 +452,62 @@ component TableRow inherits Rectangle {
     }
 }
 
+// One row of a page's breakdown (a size class, an age or a kind). Clicking it filters.
+component BucketRow inherits Rectangle {
+    in property <BucketItem> item;
+    callback clicked;
+    height: 26px;
+    border-radius: 6px;
+    background: item.selected ? #F1EDFF : (ta.has-hover && !item.empty ? #F7F8FB : transparent);
+    border-width: item.selected ? 1px : 0px;
+    border-color: #CFC2FF;
+    opacity: item.empty ? 0.45 : 1;
+    accessible-role: button;
+    accessible-label: item.name + ", " + item.size;
+    ta := TouchArea {
+        enabled: !root.item.empty;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 8px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle { width: 10px; height: 10px; border-radius: 3px; background: root.item.swatch; }
+        }
+        Text {
+            text: root.item.name;
+            font-size: 12px;
+            font-weight: root.item.selected ? 600 : 400;
+            color: #1A1F2B;
+            vertical-alignment: center;
+            width: 118px;
+            overflow: elide;
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Rectangle {
+                height: 6px;
+                border-radius: 3px;
+                background: #0F172A0D;
+                Rectangle {
+                    x: 0;
+                    width: parent.width * max(root.item.empty ? 0 : 0.01, min(1, root.item.share));
+                    height: parent.height;
+                    border-radius: 3px;
+                    background: root.item.swatch;
+                }
+            }
+        }
+        Text { text: root.item.size; width: 58px; font-size: 12px; font-weight: 600; color: #1A1F2B; horizontal-alignment: right; vertical-alignment: center; }
+        Text { text: root.item.share-text; width: 40px; font-size: 11px; color: #5B6472; horizontal-alignment: right; vertical-alignment: center; }
+        Text { text: root.item.count; width: 70px; font-size: 11px; color: #5B6472; horizontal-alignment: right; vertical-alignment: center; overflow: elide; }
+    }
+}
+
 component HeaderCell inherits Text {
     font-size: 10px;
     font-weight: 600;
@@ -480,6 +547,10 @@ export component AppWindow inherits Window {
     in property <string> status-right;
     in property <string> banner-text;
     in property <string> name-header: "NAME";
+    in property <string> files-header: "FILES";
+    // The breakdown on the Size heat, Age and Kind pages (empty on Folder).
+    in property <[BucketItem]> buckets;
+    in property <string> buckets-title;
     in property <bool> scanning;
     in property <float> progress;
     in property <string> progress-text;
@@ -506,6 +577,7 @@ export component AppWindow inherits Window {
     callback depth-changed(int);
     callback search-changed(string);
     callback show-in-explorer();
+    callback bucket-clicked(int);
 
     init => { keys.focus(); }
 
@@ -784,6 +856,26 @@ export component AppWindow inherits Window {
                             border-color: #0F172A14;
                             clip: true;
                             VerticalLayout {
+                                if root.buckets.length > 0 : VerticalLayout {
+                                    padding: 6px;
+                                    padding-top: 8px;
+                                    spacing: 1px;
+                                    HorizontalLayout {
+                                        height: 22px;
+                                        padding-left: 4px;
+                                        padding-right: 4px;
+                                        Text { text: root.buckets-title; font-size: 12px; font-weight: 600; color: #111827; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                                        Text { text: "Click a row to filter and highlight it on the map"; font-size: 10px; color: #6B7280; vertical-alignment: center; overflow: elide; horizontal-alignment: right; horizontal-stretch: 1; min-width: 0px; }
+                                    }
+                                    for b[i] in root.buckets : BucketRow {
+                                        item: b;
+                                        clicked => {
+                                            root.bucket-clicked(i);
+                                            keys.focus();
+                                        }
+                                    }
+                                }
+                                if root.buckets.length > 0 : Rectangle { height: 1px; background: #0F172A14; }
                                 Rectangle {
                                     height: 28px;
                                     HorizontalLayout {
@@ -793,7 +885,7 @@ export component AppWindow inherits Window {
                                         HeaderCell { text: root.name-header; horizontal-stretch: 46; }
                                         HeaderCell { text: "SIZE ▾"; horizontal-stretch: 16; horizontal-alignment: right; }
                                         HeaderCell { text: "SHARE"; horizontal-stretch: 22; }
-                                        HeaderCell { text: "FILES"; horizontal-stretch: 14; horizontal-alignment: right; }
+                                        HeaderCell { text: root.files-header; horizontal-stretch: 14; horizontal-alignment: right; }
                                     }
                                     Rectangle {
                                         x: 0;

@@ -121,57 +121,33 @@ pub fn heat_for_share(share: f64) -> Color {
     heat(t)
 }
 
-pub const AGE_BUCKETS: [(&str, i64, u32); 6] = [
-    ("This week", 7, 0x2563EB),
-    ("This month", 30, 0x0E7490),
-    ("Last 6 months", 182, 0x0F766E),
-    ("This year", 365, 0xA16207),
-    ("1–3 years", 1095, 0xC2410C),
-    ("Older", i64::MAX, 0x9F1239),
+/// Colours of the age groups (`disky_core::insights::AGE_NAMES`), newest first.
+pub const AGE_COLORS: [u32; 6] = [0x2563EB, 0x0E7490, 0x0F766E, 0xA16207, 0xC2410C, 0x9F1239];
+
+/// Colours of the file kinds (`disky_core::insights::KIND_NAMES`).
+pub const KIND_COLORS: [u32; 8] = [
+    0x7C3AED, 0xDB2777, 0x0E7490, 0x2563EB, 0xB45309, 0x475569, 0x0F766E, 0x64748B,
 ];
 
-pub fn age_color(age_days: i64) -> Color {
-    for (_, max_days, c) in AGE_BUCKETS {
-        if age_days <= max_days {
-            return hex(c);
-        }
-    }
-    hex(0x9F1239)
+/// Colours of the size classes (`disky_core::insights::SIZE_NAMES`), largest first.
+pub fn size_color(class: usize) -> Color {
+    heat(1.0 - class as f32 * 0.22)
 }
 
-pub const KINDS: [(&str, u32); 8] = [
-    ("Video", 0x7C3AED),
-    ("Images", 0xDB2777),
-    ("Audio", 0x0E7490),
-    ("Documents", 0x2563EB),
-    ("Archives", 0xB45309),
-    ("Apps & libraries", 0x475569),
-    ("Disk images & data", 0x0F766E),
-    ("Other", 0x64748B),
-];
-
-pub const FOLDER_IN_KIND_MODE: u32 = 0x94A3B8;
-
-pub fn kind_index(name: &str) -> usize {
-    let Some((_, ext)) = name.rsplit_once('.') else {
-        return 7;
-    };
-    if ext.len() > 6 {
-        return 7;
+/// Colour of group `g` in colour mode `mode` (1 size, 2 age, 3 kind).
+pub fn group_color(mode: i32, g: usize) -> Color {
+    match mode {
+        1 => size_color(g),
+        2 => hex(AGE_COLORS[g.min(5)]),
+        _ => hex(KIND_COLORS[g.min(7)]),
     }
-    let ext = ext.to_ascii_lowercase();
-    match ext.as_str() {
-        "mp4" | "mkv" | "mov" | "avi" | "wmv" | "webm" | "m4v" | "flv" | "mts" | "m2ts" => 0,
-        "jpg" | "jpeg" | "png" | "gif" | "webp" | "heic" | "bmp" | "tif" | "tiff" | "raw"
-        | "cr2" | "cr3" | "nef" | "arw" | "dng" | "psd" | "svg" | "avif" => 1,
-        "mp3" | "wav" | "flac" | "aac" | "ogg" | "m4a" | "wma" | "opus" => 2,
-        "pdf" | "doc" | "docx" | "xls" | "xlsx" | "ppt" | "pptx" | "txt" | "md" | "rtf" | "odt"
-        | "csv" | "epub" => 3,
-        "zip" | "rar" | "7z" | "tar" | "gz" | "xz" | "bz2" | "iso" | "cab" | "zst" | "tgz" => 4,
-        "exe" | "dll" | "sys" | "msi" | "msix" | "appx" | "so" | "lib" | "pdb" | "node" | "jar"
-        | "pyd" => 5,
-        "vhd" | "vhdx" | "vmdk" | "vdi" | "qcow2" | "img" | "pak" | "bin" | "dat" | "db"
-        | "sqlite" | "ldf" | "mdf" | "edb" | "pst" | "ost" | "etl" | "log" | "dmp" => 6,
-        _ => 7,
-    }
+}
+
+/// Folders with no files to judge by.
+pub const EMPTY_FOLDER: u32 = 0xCBD5E1;
+
+/// A washed-out version of a colour, for tiles outside the chosen filter.
+pub fn faded(c: Color) -> Color {
+    let mix = |v: u8| (v as f32 + (255.0 - v as f32) * 0.8).round() as u8;
+    Color::from_rgb_u8(mix(c.red()), mix(c.green()), mix(c.blue()))
 }

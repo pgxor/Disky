@@ -102,6 +102,36 @@ fn main() {
             tree.name(t.node)
         );
     }
+    {
+        use disky_core::insights::{Group, analyze};
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs() as i64);
+        for g in [
+            Group::Size,
+            Group::Age,
+            Group::Kind,
+            Group::Size,
+            Group::Age,
+            Group::Kind,
+        ] {
+            let started = std::time::Instant::now();
+            let ins = analyze(&tree, ROOT, g, None, &[], 500, now);
+            let ms = started.elapsed().as_secs_f64() * 1000.0;
+            println!("{g:?} page: {ms:.0} ms");
+            for (i, name) in g.names().iter().enumerate() {
+                println!(
+                    "  {:<20} {:>10} {:>9} files",
+                    name,
+                    units::size(ins.bytes[i]),
+                    units::count(ins.files[i])
+                );
+            }
+            if let Some(&f) = ins.top.first() {
+                println!("  largest: {}", tree.path(f));
+            }
+        }
+    }
     for c in tree.sorted_children(ROOT).into_iter().take(12) {
         let n = tree.node(c);
         println!(

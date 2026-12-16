@@ -1,4 +1,4 @@
-﻿// No console window in release builds.
+// No console window in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod admin;
@@ -10,6 +10,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use disky_core::insights::{self, Group, Insights};
 use disky_core::volumes::{self, Volume};
 use disky_core::{NONE, ROOT, Tree, mft, treemap, units, walk};
 use slint::{Color, ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
@@ -22,6 +23,8 @@ slint::include_modules!();
 const MAX_ROWS: usize = 2000;
 /// The most search results kept.
 const MAX_HITS: usize = 1000;
+/// The most files listed on the Size heat, Age and Kind pages.
+const MAX_LIST: usize = 500;
 
 /// Everything the UI shows. Lives on the UI thread only.
 struct App {
@@ -43,6 +46,10 @@ struct App {
     search_gen: u64,
     query: String,
     hits: Option<Vec<u32>>,
+    /// The chosen group on the Size heat, Age and Kind pages, or -1 for all.
+    bucket: i32,
+    /// Breakdown and largest files of the current view, for those pages.
+    list: Option<Insights>,
 }
 
 impl App {
@@ -64,6 +71,8 @@ impl App {
             search_gen: 0,
             query: String::new(),
             hits: None,
+            bucket: -1,
+            list: None,
         }
     }
 }
@@ -214,6 +223,12 @@ fn wire_callbacks(ui: &AppWindow) {
                 a.view = n;
                 a.selected = NONE;
                 refresh_view(&ui, a);
+            } else if !t.node(n).is_dir() && t.node(n).parent != a.view {
+                // A file from a list: show it in its own folder.
+                a.view = t.node(n).parent;
+                refresh_view(&ui, a);
+                a.selected = n;
+                refresh_selection(&ui, a);
             }
         });
     });
@@ -235,9 +250,27 @@ fn wire_callbacks(ui: &AppWindow) {
         let ui = w.unwrap();
         with_app(|a| {
             a.mode = m;
+            a.bucket = -1;
+            refresh_list(a);
+            refresh_buckets(&ui, a);
             refresh_rows(&ui, a);
             refresh_tiles(&ui, a);
             refresh_legend(&ui, a);
+        });
+    });
+
+    // A breakdown row filters the list and highlights matching tiles; a second click clears it.
+    let w = ui.as_weak();
+    ui.on_bucket_clicked(move |i| {
+        let ui = w.unwrap();
+        with_app(|a| {
+            a.bucket = if a.bucket == i { -1 } else { i };
+            a.selected = NONE;
+            refresh_list(a);
+            refresh_buckets(&ui, a);
+            refresh_rows(&ui, a);
+            refresh_tiles(&ui, a);
+            refresh_status(&ui, a);
         });
     });
 
@@ -297,7 +330,7 @@ fn with_volume_root(p: String) -> String {
     }
 }
 
-// â”€â”€ Scanning â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Scanning ────────────────────────────────────────────────────────────
 
 fn start_scan(ui: &AppWindow) {
     let Some(vol) = with_app(|a| {
@@ -319,13 +352,14 @@ fn start_scan(ui: &AppWindow) {
     ui.set_scanning(true);
     ui.set_progress(0.0);
     ui.set_progress_text(SharedString::from(if ntfs {
-        format!("Reading the file table of {}â€¦", vol.title())
+        format!("Reading the file table of {}…", vol.title())
     } else {
-        format!("Scanning {}â€¦", vol.title())
+        format!("Scanning {}…", vol.title())
     }));
     ui.set_banner_text(SharedString::new());
     ui.set_rows(model(Vec::new()));
     ui.set_tiles(model(Vec::new()));
+    ui.set_buckets(model(Vec::new()));
 
     let ui_weak = ui.as_weak();
     std::thread::spawn(move || {
@@ -398,7 +432,7 @@ fn start_scan(ui: &AppWindow) {
     });
 }
 
-// â”€â”€ Refreshing the UI from state â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Refreshing the UI from state ────────────────────────────────────────
 
 fn refresh_volumes(ui: &AppWindow, a: &App) {
     let items: Vec<VolumeItem> = a
@@ -441,7 +475,9 @@ fn refresh_view(ui: &AppWindow, a: &mut App) {
             }
         }
     }
+    refresh_list(a);
     refresh_header(ui, a);
+    refresh_buckets(ui, a);
     refresh_rows(ui, a);
     refresh_tiles(ui, a);
     refresh_legend(ui, a);
@@ -475,7 +511,7 @@ fn refresh_header(ui: &AppWindow, a: &App) {
                 if i == 1 {
                     crumbs.push(Crumb {
                         node: chain[chain.len() - 4] as i32,
-                        name: "â€¦".into(),
+                        name: "…".into(),
                         last: false,
                     });
                 }
@@ -514,7 +550,7 @@ fn refresh_header(ui: &AppWindow, a: &App) {
         } else {
             0.0
         };
-        ui.set_free_sub(format!("{} of the drive Â· {}", units::pct(free_pct), v.fs).into());
+        ui.set_free_sub(format!("{} of the drive · {}", units::pct(free_pct), v.fs).into());
     }
     match &a.tree {
         Some(t) => {
@@ -524,9 +560,9 @@ fn refresh_header(ui: &AppWindow, a: &App) {
             ui.set_scan_sub(format!("Read with the {}", a.method).into());
         }
         None => {
-            ui.set_items_value("â€”".into());
-            ui.set_items_sub("Scanningâ€¦".into());
-            ui.set_scan_value("â€”".into());
+            ui.set_items_value("—".into());
+            ui.set_items_sub("Scanning…".into());
+            ui.set_scan_value("—".into());
             ui.set_scan_sub(SharedString::new());
         }
     }
@@ -542,18 +578,12 @@ fn leaf_color(a: &App, t: &Tree, node: u32, top: u32, depth: u8) -> Color {
             None => hex(SLATE.leaves[d]),
         },
         1 => colors::heat_for_share(n.size as f64 / t.node(a.view).size.max(1) as f64),
-        2 => {
-            if n.mtime == 0 {
-                hex(0x94A3B8)
-            } else {
-                colors::age_color((now_unix() - n.mtime as i64) / 86_400)
-            }
-        }
+        2 => colors::group_color(2, insights::age_group(n.mtime, now_unix())),
         _ => {
             if n.is_dir() {
-                hex(colors::FOLDER_IN_KIND_MODE)
+                hex(colors::EMPTY_FOLDER)
             } else {
-                hex(colors::KINDS[colors::kind_index(t.name(node))].1)
+                colors::group_color(3, insights::kind_of(t.name(node)))
             }
         }
     }
@@ -574,6 +604,11 @@ fn refresh_rows(ui: &AppWindow, a: &App) {
         ui.set_rows(model(Vec::new()));
         return;
     };
+    if a.hits.is_none() && a.mode != 0 {
+        refresh_list_rows(ui, a, t);
+        return;
+    }
+    ui.set_files_header("FILES".into());
     let searching = a.hits.is_some();
     let ids: Vec<u32> = match &a.hits {
         Some(h) => h.clone(),
@@ -634,13 +669,48 @@ fn refresh_tiles(ui: &AppWindow, a: &App) {
         ..Default::default()
     };
     let tiles = treemap::layout(t, a.view, w, h, &opt);
+    let is_leaf = |tl: &treemap::Tile| !tl.header && tl.other == 0;
+
+    // On the Age and Kind pages, and when a filter is chosen, folder tiles are
+    // coloured by what their files are made of.
+    let group = group_for(a.mode);
+    let filter = (a.bucket >= 0).then_some(a.bucket as usize);
+    let targets: Vec<u32> = tiles
+        .iter()
+        .filter(|tl| is_leaf(tl) && t.node(tl.node).is_dir())
+        .map(|tl| tl.node)
+        .collect();
+    let mix = match group {
+        Some(g) if a.mode != 1 || filter.is_some() => Some((
+            g,
+            insights::analyze(t, a.view, g, None, &targets, 0, now_unix()),
+        )),
+        _ => None,
+    };
+    let target_index: HashMap<u32, usize> =
+        targets.iter().enumerate().map(|(i, &n)| (n, i)).collect();
+
+    // Size heat runs from the smallest to the largest tile on screen.
+    let (lo, hi) = tiles
+        .iter()
+        .filter(|tl| is_leaf(tl))
+        .map(|tl| t.node(tl.node).size.max(1) as f64)
+        .fold((f64::MAX, 1.0f64), |(lo, hi), s| (lo.min(s), hi.max(s)));
+    let span = (hi / lo.min(hi)).ln();
+    let now = now_unix();
+
     let items: Vec<TileItem> = tiles
         .iter()
         .map(|tl| {
             let n = t.node(tl.node);
             let (bg, fg, label, sub) = if tl.other > 0 {
+                let bg = hex(colors::OTHER_BG);
                 (
-                    hex(colors::OTHER_BG),
+                    if filter.is_some() {
+                        colors::faded(bg)
+                    } else {
+                        bg
+                    },
                     hex(colors::OTHER_FG),
                     format!("{} small items", units::count(tl.other as u64)),
                     String::new(),
@@ -650,11 +720,48 @@ fn refresh_tiles(ui: &AppWindow, a: &App) {
                 (
                     bg,
                     fg,
-                    format!("{} Â· {}", t.name(tl.node), units::size(n.size)),
+                    format!("{} · {}", t.name(tl.node), units::size(n.size)),
                     String::new(),
                 )
             } else {
-                let bg = leaf_color(a, t, tl.node, tl.top, tl.depth);
+                let mut bg = leaf_color(a, t, tl.node, tl.top, tl.depth);
+                if a.mode == 1 {
+                    let x = if span > 0.0 {
+                        ((n.size.max(1) as f64 / lo).ln() / span) as f32
+                    } else {
+                        1.0
+                    };
+                    bg = colors::heat(0.08 + 0.92 * x);
+                }
+                if let Some((g, ins)) = &mix {
+                    // Which group this tile belongs to, and whether it matches the filter.
+                    let (own, matches) = if n.is_dir() {
+                        let i = target_index.get(&tl.node).copied();
+                        let own = i.and_then(|i| ins.dominant(i));
+                        let matches = match (filter, i) {
+                            (Some(f), Some(i)) => {
+                                let b = &ins.target_bytes[i];
+                                let total: u64 = b.iter().sum();
+                                total > 0 && b[f] * 4 >= total
+                            }
+                            _ => true,
+                        };
+                        (own, matches)
+                    } else {
+                        let own = insights::group_of(t, tl.node, *g, now);
+                        (Some(own), filter.is_none_or(|f| f == own))
+                    };
+                    if a.mode != 1 {
+                        bg = match (filter, own) {
+                            (Some(f), _) if matches => colors::group_color(a.mode, f),
+                            (_, Some(o)) => colors::group_color(a.mode, o),
+                            _ => hex(colors::EMPTY_FOLDER),
+                        };
+                    }
+                    if !matches {
+                        bg = colors::faded(bg);
+                    }
+                }
                 (
                     bg,
                     colors::fg_for(bg),
@@ -684,6 +791,135 @@ fn refresh_tiles(ui: &AppWindow, a: &App) {
     ui.set_tiles(model(items));
 }
 
+/// The breakdown a colour mode shows: 1 size, 2 age, 3 kind.
+fn group_for(mode: i32) -> Option<Group> {
+    match mode {
+        1 => Some(Group::Size),
+        2 => Some(Group::Age),
+        3 => Some(Group::Kind),
+        _ => None,
+    }
+}
+
+/// Recomputes the breakdown and largest files of the current view.
+fn refresh_list(a: &mut App) {
+    a.list = match (&a.tree, group_for(a.mode)) {
+        (Some(t), Some(g)) => Some(insights::analyze(
+            t,
+            a.view,
+            g,
+            (a.bucket >= 0).then_some(a.bucket as usize),
+            &[],
+            MAX_LIST,
+            now_unix(),
+        )),
+        _ => None,
+    };
+}
+
+fn refresh_buckets(ui: &AppWindow, a: &App) {
+    let (Some(ins), Some(g), Some(t)) = (&a.list, group_for(a.mode), &a.tree) else {
+        ui.set_buckets(model(Vec::new()));
+        return;
+    };
+    let total = ins.total_bytes().max(1) as f64;
+    let items: Vec<BucketItem> = g
+        .names()
+        .iter()
+        .enumerate()
+        .map(|(i, name)| {
+            let share = ins.bytes[i] as f64 / total;
+            BucketItem {
+                name: (*name).into(),
+                size: units::size(ins.bytes[i]).into(),
+                count: format!("{} files", units::short_count(ins.files[i])).into(),
+                share: share as f32,
+                share_text: units::pct(share).into(),
+                swatch: colors::group_color(a.mode, i),
+                selected: a.bucket == i as i32,
+                empty: ins.files[i] == 0,
+            }
+        })
+        .collect();
+    let place = if a.view == ROOT {
+        "the drive".to_string()
+    } else {
+        t.name(a.view).to_string()
+    };
+    ui.set_buckets_title(
+        match g {
+            Group::Size => format!("Files in {place} by size"),
+            Group::Age => format!("Files in {place} by last change"),
+            Group::Kind => format!("Files in {place} by kind"),
+        }
+        .into(),
+    );
+    ui.set_buckets(model(items));
+}
+
+/// The list on the Size heat, Age and Kind pages: the largest files in the
+/// view, or in the chosen group.
+fn refresh_list_rows(ui: &AppWindow, a: &App, t: &Tree) {
+    let ids: &[u32] = a.list.as_ref().map_or(&[], |l| &l.top);
+    let whole = t.node(a.view).size.max(1) as f64;
+    let largest = ids.first().map_or(1, |&i| t.node(i).size.max(1)) as f64;
+    let base = t.path(a.view);
+    let now = now_unix();
+    let rows: Vec<RowItem> = ids
+        .iter()
+        .map(|&id| {
+            let n = t.node(id);
+            let share = n.size as f64 / whole;
+            let path = t.path(id);
+            let rel = path
+                .strip_prefix(base.as_str())
+                .unwrap_or(&path)
+                .trim_start_matches('\\')
+                .to_string();
+            let dot = match group_for(a.mode) {
+                Some(Group::Size) => {
+                    let x = 1.0 - ((largest / n.size.max(1) as f64).log10() / 3.0).min(1.0);
+                    colors::heat(0.08 + 0.92 * x as f32)
+                }
+                Some(g) => colors::group_color(a.mode, insights::group_of(t, id, g, now)),
+                None => hex(SLATE.leaves[0]),
+            };
+            RowItem {
+                node: id as i32,
+                name: rel.into(),
+                size: units::size(n.size).into(),
+                share: share as f32,
+                share_text: units::pct(share).into(),
+                files: if n.mtime > 0 {
+                    units::ago(now - n.mtime as i64)
+                } else {
+                    String::new()
+                }
+                .into(),
+                dot,
+                dir: false,
+                selected: id == a.selected,
+            }
+        })
+        .collect();
+    let what = match (group_for(a.mode), a.bucket) {
+        (Some(g), b) if b >= 0 => {
+            format!("LARGEST FILES · {}", g.names()[b as usize].to_uppercase())
+        }
+        _ => "LARGEST FILES".to_string(),
+    };
+    ui.set_name_header(
+        if ids.is_empty() {
+            format!("{what} · NONE")
+        } else {
+            format!("{what} · TOP {}", ids.len())
+        }
+        .into(),
+    );
+    ui.set_files_header("CHANGED".into());
+    ui.set_rows(model(rows));
+}
+
 fn refresh_legend(ui: &AppWindow, a: &App) {
     let items: Vec<LegendItem> = match a.mode {
         0 => {
@@ -709,48 +945,31 @@ fn refresh_legend(ui: &AppWindow, a: &App) {
             });
             items
         }
-        1 => vec![
-            LegendItem {
-                name: "Small share".into(),
-                swatch: colors::heat(0.0),
-            },
-            LegendItem {
-                name: "Medium".into(),
-                swatch: colors::heat(0.5),
-            },
-            LegendItem {
-                name: "Large share".into(),
-                swatch: colors::heat(1.0),
-            },
-        ],
-        2 => colors::AGE_BUCKETS
-            .iter()
-            .map(|(n, _, c)| LegendItem {
-                name: (*n).into(),
-                swatch: hex(*c),
-            })
-            .collect(),
-        _ => colors::KINDS
-            .iter()
-            .map(|(n, c)| LegendItem {
-                name: (*n).into(),
-                swatch: hex(*c),
-            })
-            .collect(),
+        m => {
+            let g = group_for(m).unwrap_or(Group::Kind);
+            g.names()
+                .iter()
+                .enumerate()
+                .map(|(i, n)| LegendItem {
+                    name: (*n).into(),
+                    swatch: colors::group_color(m, i),
+                })
+                .collect()
+        }
     };
     ui.set_legend(model(items));
 }
 
 fn refresh_status(ui: &AppWindow, a: &App) {
     let Some(t) = &a.tree else {
-        ui.set_status_left("Scanningâ€¦".into());
+        ui.set_status_left("Scanning…".into());
         ui.set_status_right(SharedString::new());
         ui.set_has_selection(false);
         return;
     };
     ui.set_status_left(
         format!(
-            "Scanned {} in {:.1} s with the {} Â· file data: {} {}",
+            "Scanned {} in {:.1} s with the {} · file data: {} {}",
             units::size(t.node(ROOT).size),
             a.scan_secs,
             a.method,
@@ -770,21 +989,21 @@ fn refresh_status(ui: &AppWindow, a: &App) {
     };
     let n = t.node(focus);
     let mut s = format!(
-        "{} Â· {}",
+        "{} · {}",
         with_volume_root(t.path(focus)),
         units::size(n.size)
     );
     if n.is_dir() {
-        s += &format!(" Â· {} files", units::count(n.files as u64));
+        s += &format!(" · {} files", units::count(n.files as u64));
     }
     if n.mtime > 0 {
-        s += &format!(" Â· changed {}", units::ago(now_unix() - n.mtime as i64));
+        s += &format!(" · changed {}", units::ago(now_unix() - n.mtime as i64));
     }
     ui.set_status_right(s.into());
     ui.set_has_selection(a.selected != NONE);
 }
 
-// â”€â”€ Search â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Search ──────────────────────────────────────────────────────────────
 
 fn run_search(a: &mut App) {
     let q = a.query.trim().to_string();

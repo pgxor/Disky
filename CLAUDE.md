@@ -1,0 +1,81 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+Disky is a Windows-only disk space analyzer written in pure Rust with a Slint UI, licensed GPL-3.0-or-later. The project's main goals are speed and a very small memory footprint: about 14 MB in Task Manager after scanning a million files. Treat any change that adds resident memory as a regression.
+
+## Commands
+
+`cargo` may not be on PATH in a fresh shell. In PowerShell, run `$env:Path = "$env:USERPROFILE\.cargo\bin;$env:Path"` first.
+
+```powershell
+cargo build --release -p disky-app            # the app: target\release\disky-app.exe
+cargo test --release                          # all tests (only disky-core has any)
+cargo test -p disky-core tree::tests::aggregates_sizes_and_paths   # a single test
+cargo fmt --all
+cargo clippy --release --all-targets          # expected to be warning-free
+cargo run --release -p disky-core --example scan -- C   # CLI scan, prints timings, memory and treemap tiles
+cargo run --release -p disky-app --example ui_memory -- [collapsed] [nocards] [full]   # UI with sample data, closes after 6 s
+```
+
+- The app embeds a `requireAdministrator` manifest (`crates/disky-app/build.rs`) and also checks elevation at runtime (`src/admin.rs`). It only starts from an elevated context.
+  - `cargo run -p disky-app` fails from a normal terminal.
+  - The binary target has `test = false` for the same reason: Windows refuses to start its test build.
+- Examples are not given the manifest, so they run unelevated. Without admin rights, the `scan` example can't read the MFT and falls back to the folder walk. Use `ui_memory` to check layout and UI memory without real data.
+- If `disky-app.exe` is running, a release build fails with "Access is denied". The user must close it first.
+- Before adding or bumping a crate, check its latest version on crates.io. The user wants current releases, not versions remembered from training data. The project uses the 2024 edition, which is the newest edition that exists.
+
+## Architecture
+
+The workspace has two crates.
+
+### `disky-core`: the engine, with no UI code
+
+**Scanners.** Both produce a `Tree`.
+- `mft.rs` handles NTFS. It opens `\\.\C:` and streams the Master File Table in 8 MB chunks. A reader thread feeds the parser over `sync_channel`, and the parser carries records split across chunks over to the next one.
+  - Each record gets its fixups applied before parsing. The parser reads attributes 0x10, 0x30 and 0x80, avoids DOS-namespace names, and resolves extension records through the base reference.
+  - Size on disk is the sum of non-sparse data-run clusters × cluster size. Never use the allocated-size header: it reports `$BadClus` as the size of the whole disk.
+- `walk.rs` is the fallback for non-NTFS drives, and for NTFS when the MFT read fails. It is a rayon parallel walk that skips symlinks and junctions.
+
+**`tree.rs`** is a flat tree.
+- Each item is a 48-byte `#[repr(C)]` `Node`. A const assert keeps that size, and the padding is explicit so the bytes can be written to a file.
+- All names live in one shared string. Children are linked through `first_child`/`next_sibling`.
+- A parent's index is always lower than its children's, so `finish()` adds up folder sizes in a single reverse pass.
+
+**`mapped.rs` and `Tree::spill_to_disk()`.** After a scan, the node array and the names are written to a temp file and memory-mapped read-only.
+- The file is opened with `FILE_FLAG_DELETE_ON_CLOSE`, so it disappears when Disky exits.
+- This is what keeps Task Manager's number small: mapped file pages don't count as private working set.
+- Once the tree is mapped, `add()` panics. All mutation must happen before the spill.
+
+**`treemap.rs`** builds a squarified layout for one zoom level only.
+- It is limited by `Options`: `max_depth`, `min_area`, and `max_tiles` (1500).
+- Tiles too small to show are merged into "small items" tiles (`Tile::other`).
+
+**`insights.rs`** powers the Size heat, Age and Kind pages. One forward pass over `Tree::all()` (relying on parents having lower indexes) produces per-group bytes and file counts, the largest files (optionally in one group), and per-group bytes for each folder tile, which colours and fades the tiles. It takes about 10 ms per million files, or about 35 ms for Kind, which reads every name. The classification (`kind_of`, `age_group`, `size_class`) lives here; group colours are in the app's `colors.rs`.
+
+**Also:** `volumes.rs` lists the drives, and `units.rs` formats sizes, counts and ages.
+
+### `disky-app`: the Slint UI
+
+**`ui/app.slint`** contains the whole interface: structs, an `Icons` global of SVG path strings, components, and `AppWindow`.
+- Rust and the UI communicate through `in` properties (models of `RowItem`, `TileItem` and so on) and callbacks.
+- `map-area` must stay outside any `if` block, because the root's `map-width`/`map-height` out-properties bind to it.
+- Layout toggles: `sidebar-collapsed`, `cards-hidden`, and `map-full`. The F, F11 and Esc keys are handled in the `keys` FocusScope.
+
+**`src/main.rs`** keeps all state in a `thread_local! APP: RefCell<App>`, accessed through `with_app`.
+- `start_scan` runs on a worker thread and chooses MFT or walk. It spills the tree to disk, then hands it back with `upgrade_in_event_loop`.
+- The `refresh_*` functions rebuild the UI models from the tree:
+  - The table is capped at 2000 rows.
+  - The map is re-laid out whenever the window size changes. A 120 ms timer polls `map-width`/`map-height`, so the UI doesn't need a resize callback.
+- Search compares ASCII bytes without case sensitivity and is debounced with a generation counter.
+
+**`src/colors.rs`** holds the colour families, one per top-level folder, plus the heat, age and kind palettes. Every leaf colour must keep WCAG AA contrast (4.5:1) with white text.
+
+### Memory decisions not to undo
+- Slint is built with `renderer-software` and default features off. The OpenGL/femtovg renderer loads the GPU driver into the process: 210 MB versus 29 MB, measured.
+- `[profile.release]` uses fat LTO, `codegen-units = 1`, `panic = "abort"` and `strip`.
+
+## Repository notes
+- `docs/design/disk-map-design.html` is the reference design mock-up. `docs/screenshots/` holds README images.
+- The root files `ss.png`, `disk-map.webp` and `disk-map-design.html` are git-ignored working copies. `disk-map.webp` shows another product and must not be published.
+- `repository` in the root `Cargo.toml` and the clone URL in `README.md` still say `your-name`. The owner will fill them in.

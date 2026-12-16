@@ -242,6 +242,11 @@ impl Tree {
     }
 
     #[inline]
+    /// Every node, in index order (parents before their children).
+    pub fn all(&self) -> &[Node] {
+        self.nodes()
+    }
+
     pub fn node(&self, i: u32) -> &Node {
         &self.nodes()[i as usize]
     }

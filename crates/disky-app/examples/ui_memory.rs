@@ -14,6 +14,37 @@ fn main() -> Result<(), slint::PlatformError> {
     ui.set_sidebar_collapsed(has("collapsed"));
     ui.set_cards_hidden(has("nocards"));
     ui.set_map_full(has("full"));
+    if has("age") {
+        // The Age page, with "1 – 3 years" chosen.
+        let ages = [
+            ("This week", "43.0 GB", 0.39, "213 K files", 0x2563EB),
+            ("This month", "43.2 GB", 0.39, "516 K files", 0x0E7490),
+            ("Last 6 months", "10.4 GB", 0.09, "64.3 K files", 0x0F766E),
+            ("This year", "8.58 GB", 0.08, "63.4 K files", 0xA16207),
+            ("1 – 3 years", "4.63 GB", 0.04, "62.6 K files", 0xC2410C),
+            ("Older", "1.44 GB", 0.01, "22.1 K files", 0x9F1239),
+        ];
+        let c = |v: u32| Color::from_rgb_u8((v >> 16) as u8, (v >> 8) as u8, v as u8);
+        ui.set_color_mode(2);
+        ui.set_buckets_title("Files in the drive by last change".into());
+        ui.set_buckets(ModelRc::new(VecModel::from(
+            ages.iter()
+                .enumerate()
+                .map(|(i, (n, s, f, k, col))| BucketItem {
+                    name: (*n).into(),
+                    size: (*s).into(),
+                    count: (*k).into(),
+                    share: *f,
+                    share_text: format!("{:.1}%", f * 100.0).into(),
+                    swatch: c(*col),
+                    selected: i == 4,
+                    empty: false,
+                })
+                .collect::<Vec<_>>(),
+        )));
+        ui.set_name_header("LARGEST FILES · 1 – 3 YEARS · TOP 500".into());
+        ui.set_files_header("CHANGED".into());
+    }
 
     let c = |v: u32| Color::from_rgb_u8((v >> 16) as u8, (v >> 8) as u8, v as u8);
     ui.set_volumes(ModelRc::new(VecModel::from(vec![VolumeItem {
