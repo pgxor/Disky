@@ -1,6 +1,82 @@
 // Disky main window: the Disk Map screen. Compact layout, with toggles that
 // hand as much room as possible to the treemap.
-import { ListView, LineEdit, ScrollView, ComboBox } from "std-widgets.slint";
+import { ListView, LineEdit, ScrollView, ComboBox, Palette } from "std-widgets.slint";
+
+// Colours for light and dark mode. Rust sets `dark` (Settings > Appearance).
+export global Theme {
+    in-out property <bool> dark: false;
+    out property <color> page: dark ? #0E1117 : #F6F7FB;
+    out property <color> page-glass: dark ? #0E1117E6 : #F6F7FBE6;
+    out property <color> row-hover: dark ? #1F2430 : #F7F8FB;
+    out property <color> row-hover-soft: dark ? #1B2029 : #FAFAFC;
+    out property <color> card: dark ? #171B23 : #FFFFFF;
+    out property <color> sidebar: dark ? #12161DCC : #FFFFFF8C;
+    out property <color> seg-hover: dark ? #FFFFFF14 : #FFFFFF80;
+    out property <color> button-hover: dark ? #232936 : #F3F4F8;
+    out property <color> text: dark ? #E7E9EE : #111827;
+    out property <color> text-strong: dark ? #DDE1E8 : #1A1F2B;
+    out property <color> text-mid: dark ? #B3BAC6 : #3D4554;
+    out property <color> text-soft: dark ? #9AA2AF : #5B6472;
+    out property <color> text-faint: dark ? #8A929F : #6B7280;
+    out property <color> text-dim: dark ? #6E7683 : #9CA3AF;
+    out property <color> placeholder: dark ? #6E7683 : #9AA1AD;
+    out property <color> folder-icon: dark ? #8D97A8 : #64748B;
+    out property <color> shade-1: dark ? #FFFFFF08 : #0F172A08;
+    out property <color> shade-2: dark ? #FFFFFF0A : #0F172A0A;
+    out property <color> shade-3: dark ? #FFFFFF0F : #0F172A0D;
+    out property <color> shade-4: dark ? #FFFFFF10 : #0F172A0F;
+    out property <color> line-soft: dark ? #FFFFFF12 : #0F172A12;
+    out property <color> line: dark ? #FFFFFF14 : #0F172A14;
+    out property <color> shadow: dark ? #0000004D : #0F172A1A;
+    out property <color> line-strong: dark ? #FFFFFF1F : #0F172A1F;
+    out property <color> input-line: dark ? #FFFFFF29 : #0F172A24;
+    out property <color> shade-5: dark ? #FFFFFF26 : #0F172A26;
+    out property <color> checkbox-line: dark ? #FFFFFF4D : #0F172A40;
+    out property <color> knob-shadow: dark ? #00000080 : #0F172A40;
+    out property <color> scrim: dark ? #000000A6 : #0F172A59;
+    out property <color> switch-off: dark ? #3A4150 : #D5D9E1;
+    out property <color> switch-off-hover: dark ? #465063 : #C9CDD6;
+    out property <color> neutral-bar: dark ? #4A5263 : #CBD5E1;
+    out property <color> accent: dark ? #7B5CFF : #6D4AFF;
+    out property <color> accent-hover: dark ? #8C72FF : #7A5CFF;
+    out property <color> accent-ink: dark ? #B7A6FF : #5B3DE0;
+    out property <color> accent-ink-strong: dark ? #C4B6FF : #4C2FD0;
+    out property <color> accent-disabled: dark ? #4E4380 : #B9A8FF;
+    out property <color> accent-2: dark ? #8C72FF : #7C5CFF;
+    out property <color> accent-bg: dark ? #2A2350 : #F1EDFF;
+    out property <color> accent-bg-2: dark ? #2A2350 : #EDE9FF;
+    out property <color> accent-bg-3: dark ? #231E40 : #F3F0FF;
+    out property <color> accent-line: dark ? #5A4AA8 : #CFC2FF;
+    out property <color> accent-wash: dark ? #7B5CFF2E : #6D4AFF14;
+    out property <color> accent-glow: dark ? #7B5CFFAA : #6D4AFF99;
+    out property <color> glow-violet: dark ? #7C5CFF14 : #7C5CFF1C;
+    out property <color> glow-violet-0: dark ? #7C5CFF00 : #7C5CFF00;
+    out property <color> glow-teal: dark ? #14B8A60C : #14B8A612;
+    out property <color> glow-teal-0: dark ? #14B8A600 : #14B8A600;
+    out property <color> teal: dark ? #2DD4BF : #14B8A6;
+    out property <color> info-bg: dark ? #15213A : #EEF4FF;
+    out property <color> info-line: dark ? #2C4472 : #C7D8FA;
+    out property <color> info-ink: dark ? #A8C2FF : #1E3A8A;
+    out property <color> blue: dark ? #5B9BFF : #3B82F6;
+    out property <color> blue-strong: dark ? #7AAEFF : #2563EB;
+    out property <color> shrank: dark ? #4F95E8 : #2F7FD8;
+    out property <color> warn-bg: dark ? #3A2E10 : #FEF3C7;
+    out property <color> badge-bg: dark ? #3A2E10 : #FFF4DE;
+    out property <color> warn-ink: dark ? #F5C26B : #92400E;
+    out property <color> badge-ink: dark ? #F0B45A : #B45309;
+    out property <color> danger-bg: dark ? #3D1C1C : #FEE4E2;
+    out property <color> danger-bg-2: dark ? #3D1C1C : #FEE2E2;
+    out property <color> danger-line: dark ? #7F2A2A : #FCA5A5;
+    out property <color> danger-ink: dark ? #FF9C94 : #B42318;
+    out property <color> danger-ink-2: dark ? #FF8A80 : #B91C1C;
+    out property <color> danger: dark ? #E5484D : #DC2626;
+    out property <color> danger-hover: dark ? #F2555A : #EF4444;
+    out property <color> grew: dark ? #E85D84 : #D9466F;
+    out property <color> ok-bg: dark ? #0F2E24 : #ECFDF5;
+    out property <color> ok-line: dark ? #1E5A44 : #A7F3D0;
+    out property <color> ok-ink: dark ? #7EE2B8 : #065F46;
+}
+
 
 export struct VolumeItem {
     title: string,
@@ -183,7 +259,7 @@ global Icons {
 }
 
 component Icon inherits Path {
-    in property <color> tint: #3D4554;
+    in property <color> tint: Theme.text-mid;
     width: 15px;
     height: 15px;
     viewbox-width: 24;
@@ -203,7 +279,7 @@ component SectionLabel {
             vertical-alignment: bottom;
             font-size: 10px;
             font-weight: 600;
-            color: #6B7280;
+            color: Theme.text-faint;
             letter-spacing: 0.6px;
         }
     }
@@ -219,10 +295,10 @@ component NavItem inherits Rectangle {
     height: 30px;
     vertical-stretch: 0;
     border-radius: 7px;
-    background: active ? #FFFFFF : (ta.has-hover ? #0F172A0D : transparent);
+    background: active ? Theme.card : (ta.has-hover ? Theme.shade-3 : transparent);
     drop-shadow-blur: active ? 3px : 0px;
     drop-shadow-offset-y: 1px;
-    drop-shadow-color: #0F172A1A;
+    drop-shadow-color: Theme.shadow;
     accessible-role: button;
     accessible-label: root.text;
     ta := TouchArea {
@@ -236,14 +312,14 @@ component NavItem inherits Rectangle {
         alignment: root.compact ? center : stretch;
         VerticalLayout {
             alignment: center;
-            Icon { commands: root.icon; tint: root.active ? #6D4AFF : #3D4554; }
+            Icon { commands: root.icon; tint: root.active ? Theme.accent : Theme.text-mid; }
         }
         if !root.compact : Text {
             text: root.text;
             vertical-alignment: center;
             font-size: 12px;
             font-weight: root.active ? 600 : 400;
-            color: root.active ? #111827 : #3D4554;
+            color: root.active ? Theme.text : Theme.text-mid;
             horizontal-stretch: 1;
             overflow: elide;
         }
@@ -253,8 +329,8 @@ component NavItem inherits Rectangle {
                 height: 18px;
                 width: badge-text.preferred-width + 12px;
                 border-radius: 9px;
-                background: #FFF4DE;
-                badge-text := Text { text: root.badge; font-size: 10px; font-weight: 600; color: #B45309; }
+                background: Theme.badge-bg;
+                badge-text := Text { text: root.badge; font-size: 10px; font-weight: 600; color: Theme.badge-ink; }
             }
         }
     }
@@ -266,9 +342,9 @@ component VolumeCard inherits Rectangle {
     callback clicked;
     vertical-stretch: 0;
     border-radius: 7px;
-    background: item.selected ? #F1EDFF : (ta.has-hover ? #0F172A0D : transparent);
+    background: item.selected ? Theme.accent-bg : (ta.has-hover ? Theme.shade-3 : transparent);
     border-width: item.selected ? 1px : 0px;
-    border-color: #CFC2FF;
+    border-color: Theme.accent-line;
     accessible-role: button;
     accessible-label: item.title;
     ta := TouchArea {
@@ -283,13 +359,13 @@ component VolumeCard inherits Rectangle {
             alignment: root.compact ? center : stretch;
             VerticalLayout {
                 alignment: center;
-                Icon { commands: root.item.removable ? Icons.usb : Icons.disk; tint: #1A1F2B; }
+                Icon { commands: root.item.removable ? Icons.usb : Icons.disk; tint: Theme.text-strong; }
             }
             if !root.compact : Text {
                 text: root.item.title;
                 font-size: 12px;
                 font-weight: root.item.selected ? 600 : 500;
-                color: #111827;
+                color: Theme.text;
                 overflow: elide;
                 horizontal-stretch: 1;
             }
@@ -297,7 +373,7 @@ component VolumeCard inherits Rectangle {
         Rectangle {
             height: 4px;
             border-radius: 2px;
-            background: #0F172A14;
+            background: Theme.line;
             Rectangle {
                 x: 0;
                 width: parent.width * root.item.used;
@@ -306,7 +382,7 @@ component VolumeCard inherits Rectangle {
                 background: root.item.bar;
             }
         }
-        if !root.compact : Text { text: root.item.subtitle; font-size: 10px; color: #5B6472; overflow: elide; }
+        if !root.compact : Text { text: root.item.subtitle; font-size: 10px; color: Theme.text-soft; overflow: elide; }
     }
 }
 
@@ -317,34 +393,34 @@ component StatCard inherits Rectangle {
     in property <string> sub;
     in property <float> bar: -1;
     horizontal-stretch: 1;
-    background: #FFFFFF;
+    background: Theme.card;
     border-radius: 10px;
     border-width: 1px;
-    border-color: #0F172A14;
+    border-color: Theme.line;
     VerticalLayout {
         padding-top: 8px;
         padding-bottom: 9px;
         padding-left: 12px;
         padding-right: 12px;
         spacing: 3px;
-        Text { text: root.label; font-size: 11px; color: #5B6472; }
+        Text { text: root.label; font-size: 11px; color: Theme.text-soft; }
         HorizontalLayout {
             alignment: start;
             spacing: 5px;
-            Text { text: root.value; font-size: 17px; font-weight: 700; color: #111827; }
-            Text { text: root.suffix; font-size: 11px; color: #6B7280; vertical-alignment: bottom; }
-            if root.bar < 0 : Text { text: root.sub; font-size: 11px; color: #6B7280; vertical-alignment: bottom; overflow: elide; horizontal-stretch: 1; min-width: 0px; }
+            Text { text: root.value; font-size: 17px; font-weight: 700; color: Theme.text; }
+            Text { text: root.suffix; font-size: 11px; color: Theme.text-faint; vertical-alignment: bottom; }
+            if root.bar < 0 : Text { text: root.sub; font-size: 11px; color: Theme.text-faint; vertical-alignment: bottom; overflow: elide; horizontal-stretch: 1; min-width: 0px; }
         }
         if root.bar >= 0 : Rectangle {
             height: 4px;
             border-radius: 2px;
-            background: #0F172A14;
+            background: Theme.line;
             Rectangle {
                 x: 0;
                 width: parent.width * root.bar;
                 height: parent.height;
                 border-radius: 2px;
-                background: #7C5CFF;
+                background: Theme.accent-2;
             }
         }
     }
@@ -357,17 +433,17 @@ component SegButton inherits Rectangle {
     height: 24px;
     width: label.preferred-width + 18px;
     border-radius: 5px;
-    background: active ? #FFFFFF : (ta.has-hover ? #FFFFFF80 : transparent);
+    background: active ? Theme.card : (ta.has-hover ? Theme.seg-hover : transparent);
     drop-shadow-blur: active ? 3px : 0px;
     drop-shadow-offset-y: 1px;
-    drop-shadow-color: #0F172A1F;
+    drop-shadow-color: Theme.line-strong;
     accessible-role: button;
     accessible-label: root.text;
     label := Text {
         text: root.text;
         font-size: 11px;
         font-weight: root.active ? 600 : 400;
-        color: root.active ? #111827 : #5B6472;
+        color: root.active ? Theme.text : Theme.text-soft;
     }
     ta := TouchArea {
         mouse-cursor: pointer;
@@ -387,8 +463,8 @@ component ToolButton inherits Rectangle {
     width: text == "" ? 28px : row.preferred-width + 18px;
     border-radius: 7px;
     border-width: 1px;
-    border-color: on ? #CFC2FF : #0F172A1F;
-    background: on ? #F1EDFF : (ta.has-hover && enabled ? #F3F4F8 : #FFFFFF);
+    border-color: on ? Theme.accent-line : Theme.line-strong;
+    background: on ? Theme.accent-bg : (ta.has-hover && enabled ? Theme.button-hover : Theme.card);
     opacity: enabled ? 1 : 0.45;
     accessible-role: button;
     accessible-label: root.label != "" ? root.label : root.text;
@@ -402,9 +478,9 @@ component ToolButton inherits Rectangle {
         spacing: 6px;
         if root.icon != "" : VerticalLayout {
             alignment: center;
-            Icon { commands: root.icon; width: 14px; height: 14px; stroke-width: 1.9px; tint: root.on ? #5B3DE0 : #3D4554; }
+            Icon { commands: root.icon; width: 14px; height: 14px; stroke-width: 1.9px; tint: root.on ? Theme.accent-ink : Theme.text-mid; }
         }
-        if root.text != "" : Text { text: root.text; font-size: 11px; color: root.on ? #5B3DE0 : #3D4554; vertical-alignment: center; }
+        if root.text != "" : Text { text: root.text; font-size: 11px; color: root.on ? Theme.accent-ink : Theme.text-mid; vertical-alignment: center; }
     }
 }
 
@@ -419,8 +495,8 @@ component PrimaryButton inherits Rectangle {
     width: row.preferred-width + 22px;
     border-radius: 7px;
     background: danger
-        ? (!enabled ? #FCA5A5 : (ta.pressed ? #B91C1C : (ta.has-hover ? #EF4444 : #DC2626)))
-        : (!enabled ? #B9A8FF : (ta.pressed ? #5B3DE0 : (ta.has-hover ? #7A5CFF : #6D4AFF)));
+        ? (!enabled ? Theme.danger-line : (ta.pressed ? Theme.danger-ink-2 : (ta.has-hover ? Theme.danger-hover : Theme.danger)))
+        : (!enabled ? Theme.accent-disabled : (ta.pressed ? Theme.accent-ink : (ta.has-hover ? Theme.accent-hover : Theme.accent)));
     accessible-role: button;
     accessible-label: root.text;
     ta := TouchArea {
@@ -451,7 +527,7 @@ component CrumbLink inherits Rectangle {
         text: root.text;
         font-size: root.last ? 15px : 12px;
         font-weight: root.last ? 600 : 400;
-        color: root.last ? #111827 : (ta.has-hover ? #6D4AFF : #6B7280);
+        color: root.last ? Theme.text : (ta.has-hover ? Theme.accent : Theme.text-faint);
     }
     ta := TouchArea {
         mouse-cursor: root.last ? MouseCursor.default : MouseCursor.pointer;
@@ -464,7 +540,7 @@ component TableRow inherits Rectangle {
     callback clicked;
     callback opened;
     height: 28px;
-    background: entry.selected ? #F1EDFF : (ta.has-hover ? #F7F8FB : transparent);
+    background: entry.selected ? Theme.accent-bg : (ta.has-hover ? Theme.row-hover : transparent);
     ta := TouchArea {
         clicked => { root.clicked(); }
         double-clicked => { root.opened(); }
@@ -487,7 +563,7 @@ component TableRow inherits Rectangle {
                 vertical-alignment: center;
                 font-size: 12px;
                 font-weight: root.entry.selected ? 600 : (root.entry.dir ? 500 : 400);
-                color: #1A1F2B;
+                color: Theme.text-strong;
                 overflow: elide;
                 horizontal-stretch: 1;
                 min-width: 0px;
@@ -498,7 +574,7 @@ component TableRow inherits Rectangle {
             horizontal-alignment: right;
             vertical-alignment: center;
             font-size: 12px;
-            color: #1A1F2B;
+            color: Theme.text-strong;
             horizontal-stretch: 16;
             min-width: 0px;
             preferred-width: 0px;
@@ -514,7 +590,7 @@ component TableRow inherits Rectangle {
                 Rectangle {
                     height: 4px;
                     border-radius: 2px;
-                    background: #0F172A14;
+                    background: Theme.line;
                     Rectangle {
                         x: 0;
                         width: parent.width * max(0.01, min(1, root.entry.share));
@@ -530,7 +606,7 @@ component TableRow inherits Rectangle {
                 horizontal-alignment: right;
                 vertical-alignment: center;
                 font-size: 11px;
-                color: #5B6472;
+                color: Theme.text-soft;
             }
         }
         Text {
@@ -538,7 +614,7 @@ component TableRow inherits Rectangle {
             horizontal-alignment: right;
             vertical-alignment: center;
             font-size: 11px;
-            color: #5B6472;
+            color: Theme.text-soft;
             horizontal-stretch: 14;
             min-width: 0px;
             preferred-width: 0px;
@@ -549,7 +625,7 @@ component TableRow inherits Rectangle {
         y: parent.height - 1px;
         width: parent.width;
         height: 1px;
-        background: #0F172A0D;
+        background: Theme.shade-3;
     }
 }
 
@@ -559,9 +635,9 @@ component BucketRow inherits Rectangle {
     callback clicked;
     height: 26px;
     border-radius: 6px;
-    background: item.selected ? #F1EDFF : (ta.has-hover && !item.empty ? #F7F8FB : transparent);
+    background: item.selected ? Theme.accent-bg : (ta.has-hover && !item.empty ? Theme.row-hover : transparent);
     border-width: item.selected ? 1px : 0px;
-    border-color: #CFC2FF;
+    border-color: Theme.accent-line;
     opacity: item.empty ? 0.45 : 1;
     accessible-role: button;
     accessible-label: item.name + ", " + item.size;
@@ -582,7 +658,7 @@ component BucketRow inherits Rectangle {
             text: root.item.name;
             font-size: 12px;
             font-weight: root.item.selected ? 600 : 400;
-            color: #1A1F2B;
+            color: Theme.text-strong;
             vertical-alignment: center;
             width: 118px;
             overflow: elide;
@@ -593,7 +669,7 @@ component BucketRow inherits Rectangle {
             Rectangle {
                 height: 6px;
                 border-radius: 3px;
-                background: #0F172A0D;
+                background: Theme.shade-3;
                 Rectangle {
                     x: 0;
                     width: parent.width * max(root.item.empty ? 0 : 0.01, min(1, root.item.share));
@@ -603,9 +679,9 @@ component BucketRow inherits Rectangle {
                 }
             }
         }
-        Text { text: root.item.size; width: 58px; font-size: 12px; font-weight: 600; color: #1A1F2B; horizontal-alignment: right; vertical-alignment: center; }
-        Text { text: root.item.share-text; width: 40px; font-size: 11px; color: #5B6472; horizontal-alignment: right; vertical-alignment: center; }
-        Text { text: root.item.count; width: 70px; font-size: 11px; color: #5B6472; horizontal-alignment: right; vertical-alignment: center; overflow: elide; }
+        Text { text: root.item.size; width: 58px; font-size: 12px; font-weight: 600; color: Theme.text-strong; horizontal-alignment: right; vertical-alignment: center; }
+        Text { text: root.item.share-text; width: 40px; font-size: 11px; color: Theme.text-soft; horizontal-alignment: right; vertical-alignment: center; }
+        Text { text: root.item.count; width: 70px; font-size: 11px; color: Theme.text-soft; horizontal-alignment: right; vertical-alignment: center; overflow: elide; }
     }
 }
 
@@ -616,7 +692,7 @@ component Switch inherits Rectangle {
     width: 34px;
     height: 20px;
     border-radius: 10px;
-    background: on ? #6D4AFF : (ta.has-hover ? #C9CDD6 : #D5D9E1);
+    background: on ? Theme.accent : (ta.has-hover ? Theme.switch-off-hover : Theme.switch-off);
     animate background { duration: 120ms; }
     accessible-role: checkbox;
     accessible-checked: on;
@@ -632,7 +708,7 @@ component Switch inherits Rectangle {
         border-radius: 8px;
         background: #FFFFFF;
         drop-shadow-blur: 2px;
-        drop-shadow-color: #0F172A40;
+        drop-shadow-color: Theme.knob-shadow;
         animate x { duration: 120ms; easing: ease-out; }
     }
 }
@@ -654,7 +730,7 @@ component SectionItem inherits Rectangle {
     callback clicked;
     height: 28px;
     border-radius: 7px;
-    background: active ? #F1EDFF : (ta.has-hover ? #0F172A0A : transparent);
+    background: active ? Theme.accent-bg : (ta.has-hover ? Theme.shade-2 : transparent);
     accessible-role: button;
     accessible-label: root.text;
     ta := TouchArea {
@@ -667,14 +743,14 @@ component SectionItem inherits Rectangle {
         width: 3px;
         height: parent.height - 12px;
         border-radius: 1.5px;
-        background: root.active ? #6D4AFF : transparent;
+        background: root.active ? Theme.accent : transparent;
     }
     Text {
         x: 12px;
         text: root.text;
         font-size: 12px;
         font-weight: root.active ? 600 : 400;
-        color: root.active ? #4C2FD0 : #3D4554;
+        color: root.active ? Theme.accent-ink-strong : Theme.text-mid;
         vertical-alignment: center;
         height: parent.height;
     }
@@ -696,8 +772,8 @@ component SettingRowItem inherits Rectangle {
             padding-bottom: 6px;
             padding-left: 2px;
             spacing: 2px;
-            Text { text: setting.title; font-size: 15px; font-weight: 700; color: #111827; }
-            if setting.desc != "" : Text { text: setting.desc; font-size: 12px; color: #5B6472; wrap: word-wrap; }
+            Text { text: setting.title; font-size: 15px; font-weight: 700; color: Theme.text; }
+            if setting.desc != "" : Text { text: setting.desc; font-size: 12px; color: Theme.text-soft; wrap: word-wrap; }
         }
 
         // Read-only values
@@ -706,8 +782,8 @@ component SettingRowItem inherits Rectangle {
             padding-right: 14px;
             height: 32px;
             spacing: 12px;
-            Text { text: setting.title; font-size: 12px; color: #5B6472; vertical-alignment: center; width: 170px; }
-            Text { text: setting.value; font-size: 12px; color: #111827; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+            Text { text: setting.title; font-size: 12px; color: Theme.text-soft; vertical-alignment: center; width: 170px; }
+            Text { text: setting.value; font-size: 12px; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
         }
 
         // Everything else
@@ -725,17 +801,17 @@ component SettingRowItem inherits Rectangle {
                     HorizontalLayout {
                         spacing: 6px;
                         alignment: start;
-                        Text { text: setting.title; font-size: 12.5px; font-weight: 600; color: #111827; vertical-alignment: center; }
+                        Text { text: setting.title; font-size: 12.5px; font-weight: 600; color: Theme.text; vertical-alignment: center; }
                         if setting.restart : VerticalLayout {
                             alignment: center;
-                            Pill { text: "After restart"; ink: #92400E; fill: #FEF3C7; }
+                            Pill { text: "After restart"; ink: Theme.warn-ink; fill: Theme.warn-bg; }
                         }
                         if setting.warn : VerticalLayout {
                             alignment: center;
-                            Pill { text: "Use with care"; ink: #B42318; fill: #FEE4E2; }
+                            Pill { text: "Use with care"; ink: Theme.danger-ink; fill: Theme.danger-bg; }
                         }
                     }
-                    if setting.desc != "" : Text { text: setting.desc; font-size: 11.5px; color: #5B6472; wrap: word-wrap; }
+                    if setting.desc != "" : Text { text: setting.desc; font-size: 11.5px; color: Theme.text-soft; wrap: word-wrap; }
                 }
                 if setting.kind == 0 : VerticalLayout {
                     alignment: center;
@@ -747,7 +823,7 @@ component SettingRowItem inherits Rectangle {
                         height: 28px;
                         width: seg.preferred-width + 4px;
                         border-radius: 7px;
-                        background: #0F172A0D;
+                        background: Theme.shade-3;
                         seg := HorizontalLayout {
                             padding: 2px;
                             spacing: 2px;
@@ -781,8 +857,8 @@ component SettingRowItem inherits Rectangle {
                             width: 112px;
                             height: 28px;
                             border-radius: 7px;
-                            background: #F6F7FB;
-                            Text { text: setting.value; font-size: 12px; font-weight: 600; color: #111827; }
+                            background: Theme.page;
+                            Text { text: setting.value; font-size: 12px; font-weight: 600; color: Theme.text; }
                         }
                     }
                     VerticalLayout {
@@ -803,8 +879,8 @@ component SettingRowItem inherits Rectangle {
                 height: setting.multiline ? max(84px, input.preferred-height + 14px) : 30px;
                 border-radius: 7px;
                 border-width: 1px;
-                border-color: input.has-focus ? #6D4AFF : #0F172A24;
-                background: #FFFFFF;
+                border-color: input.has-focus ? Theme.accent : Theme.input-line;
+                background: Theme.card;
                 clip: true;
                 if input.text == "" : Text {
                     x: 9px;
@@ -812,7 +888,7 @@ component SettingRowItem inherits Rectangle {
                     width: parent.width - 18px;
                     text: setting.placeholder;
                     font-size: 12px;
-                    color: #9AA1AD;
+                    color: Theme.placeholder;
                     wrap: word-wrap;
                 }
                 input := TextInput {
@@ -823,8 +899,8 @@ component SettingRowItem inherits Rectangle {
                     text: setting.text;
                     single-line: !setting.multiline;
                     font-size: 12px;
-                    color: #111827;
-                    selection-background-color: #CFC2FF;
+                    color: Theme.text;
+                    selection-background-color: Theme.accent-line;
                     edited => { root.text-edited(setting.key, self.text); }
                 }
             }
@@ -840,9 +916,9 @@ component CheckBox inherits Rectangle {
     width: 16px;
     height: 16px;
     border-radius: 4px;
-    background: checked || partial ? #6D4AFF : #FFFFFF;
+    background: checked || partial ? Theme.accent : Theme.card;
     border-width: checked || partial ? 0px : 1.5px;
-    border-color: ta.has-hover ? #6D4AFF : #0F172A40;
+    border-color: ta.has-hover ? Theme.accent : Theme.checkbox-line;
     accessible-role: checkbox;
     accessible-checked: checked;
     ta := TouchArea {
@@ -879,7 +955,7 @@ component FileRowItem inherits Rectangle {
     callback toggled;
     callback opened;
     height: 30px;
-    background: entry.checked ? #F1EDFF : (ta.has-hover && !entry.locked ? #F7F8FB : transparent);
+    background: entry.checked ? Theme.accent-bg : (ta.has-hover && !entry.locked ? Theme.row-hover : transparent);
     ta := TouchArea {
         mouse-cursor: root.entry.locked ? MouseCursor.default : MouseCursor.pointer;
         clicked => { root.toggled(); }
@@ -896,7 +972,7 @@ component FileRowItem inherits Rectangle {
                 checked: root.entry.checked;
                 clicked => { root.toggled(); }
             }
-            if root.entry.locked : Icon { commands: Icons.lock; width: 15px; height: 15px; tint: #9CA3AF; }
+            if root.entry.locked : Icon { commands: Icons.lock; width: 15px; height: 15px; tint: Theme.text-dim; }
         }
         HorizontalLayout {
             horizontal-stretch: 34;
@@ -912,7 +988,7 @@ component FileRowItem inherits Rectangle {
                 vertical-alignment: center;
                 font-size: 12px;
                 font-weight: 500;
-                color: root.entry.locked ? #6B7280 : #1A1F2B;
+                color: root.entry.locked ? Theme.text-faint : Theme.text-strong;
                 overflow: elide;
                 horizontal-stretch: 1;
                 min-width: 0px;
@@ -922,7 +998,7 @@ component FileRowItem inherits Rectangle {
             text: root.entry.folder;
             vertical-alignment: center;
             font-size: 11px;
-            color: #6B7280;
+            color: Theme.text-faint;
             overflow: elide;
             horizontal-stretch: 44;
             min-width: 0px;
@@ -934,7 +1010,7 @@ component FileRowItem inherits Rectangle {
             vertical-alignment: center;
             font-size: 12px;
             font-weight: 600;
-            color: #1A1F2B;
+            color: Theme.text-strong;
             horizontal-stretch: 10;
             min-width: 0px;
             preferred-width: 0px;
@@ -944,7 +1020,7 @@ component FileRowItem inherits Rectangle {
             horizontal-alignment: right;
             vertical-alignment: center;
             font-size: 11px;
-            color: #5B6472;
+            color: Theme.text-soft;
             horizontal-stretch: 12;
             min-width: 0px;
             preferred-width: 0px;
@@ -955,7 +1031,7 @@ component FileRowItem inherits Rectangle {
         y: parent.height - 1px;
         width: parent.width;
         height: 1px;
-        background: #0F172A0D;
+        background: Theme.shade-3;
     }
 }
 
@@ -967,7 +1043,7 @@ component JunkRowItem inherits Rectangle {
     callback folded;
     callback opened;
     height: entry.header ? 34px : 30px;
-    background: entry.header ? #F7F8FB : (entry.checked ? #F1EDFF : (ta.has-hover ? #FAFAFC : transparent));
+    background: entry.header ? Theme.row-hover : (entry.checked ? Theme.accent-bg : (ta.has-hover ? Theme.row-hover-soft : transparent));
     ta := TouchArea {
         mouse-cursor: pointer;
         clicked => {
@@ -995,7 +1071,7 @@ component JunkRowItem inherits Rectangle {
                 width: 12px;
                 height: 12px;
                 stroke-width: 2.2px;
-                tint: #5B6472;
+                tint: Theme.text-soft;
             }
         }
         VerticalLayout {
@@ -1017,7 +1093,7 @@ component JunkRowItem inherits Rectangle {
                 text: root.entry.name;
                 font-size: root.entry.header ? 12px : 12px;
                 font-weight: root.entry.header ? 700 : 500;
-                color: #1A1F2B;
+                color: Theme.text-strong;
                 vertical-alignment: center;
                 overflow: elide;
                 min-width: 0px;
@@ -1025,23 +1101,23 @@ component JunkRowItem inherits Rectangle {
             Text {
                 text: root.entry.note;
                 font-size: 11px;
-                color: root.entry.warn ? #B45309 : #6B7280;
+                color: root.entry.warn ? Theme.badge-ink : Theme.text-faint;
                 vertical-alignment: center;
                 overflow: elide;
                 horizontal-stretch: 1;
                 min-width: 0px;
             }
         }
-        Text { text: root.entry.place; vertical-alignment: center; font-size: 11px; color: #6B7280; overflow: elide; horizontal-stretch: 36; min-width: 0px; preferred-width: 0px; }
-        Text { text: root.entry.files; horizontal-alignment: right; vertical-alignment: center; font-size: 11px; color: #5B6472; horizontal-stretch: 9; min-width: 0px; preferred-width: 0px; }
-        Text { text: root.entry.size; horizontal-alignment: right; vertical-alignment: center; font-size: 12px; font-weight: 600; color: #1A1F2B; horizontal-stretch: 10; min-width: 0px; preferred-width: 0px; }
+        Text { text: root.entry.place; vertical-alignment: center; font-size: 11px; color: Theme.text-faint; overflow: elide; horizontal-stretch: 36; min-width: 0px; preferred-width: 0px; }
+        Text { text: root.entry.files; horizontal-alignment: right; vertical-alignment: center; font-size: 11px; color: Theme.text-soft; horizontal-stretch: 9; min-width: 0px; preferred-width: 0px; }
+        Text { text: root.entry.size; horizontal-alignment: right; vertical-alignment: center; font-size: 12px; font-weight: 600; color: Theme.text-strong; horizontal-stretch: 10; min-width: 0px; preferred-width: 0px; }
     }
     Rectangle {
         x: 0;
         y: parent.height - 1px;
         width: parent.width;
         height: 1px;
-        background: #0F172A0D;
+        background: Theme.shade-3;
     }
 }
 
@@ -1051,7 +1127,7 @@ component DupRowItem inherits Rectangle {
     callback toggled;
     callback opened;
     height: entry.header ? 34px : 28px;
-    background: entry.header ? #F7F8FB : (entry.checked ? #F1EDFF : (ta.has-hover ? #FAFAFC : transparent));
+    background: entry.header ? Theme.row-hover : (entry.checked ? Theme.accent-bg : (ta.has-hover ? Theme.row-hover-soft : transparent));
     ta := TouchArea {
         enabled: !root.entry.header;
         mouse-cursor: pointer;
@@ -1067,8 +1143,8 @@ component DupRowItem inherits Rectangle {
             alignment: center;
             Rectangle { width: 8px; height: 8px; border-radius: 2px; background: root.entry.dot; }
         }
-        Text { text: root.entry.name; font-size: 12px; font-weight: 600; color: #111827; vertical-alignment: center; overflow: elide; min-width: 0px; }
-        Text { text: root.entry.folder; font-size: 11px; color: #5B6472; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; min-width: 0px; }
+        Text { text: root.entry.name; font-size: 12px; font-weight: 600; color: Theme.text; vertical-alignment: center; overflow: elide; min-width: 0px; }
+        Text { text: root.entry.folder; font-size: 11px; color: Theme.text-soft; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; min-width: 0px; }
     }
     if !root.entry.header : HorizontalLayout {
         padding-left: 28px;
@@ -1087,7 +1163,7 @@ component DupRowItem inherits Rectangle {
             text: root.entry.name;
             vertical-alignment: center;
             font-size: 12px;
-            color: #1A1F2B;
+            color: Theme.text-strong;
             overflow: elide;
             horizontal-stretch: 30;
             min-width: 0px;
@@ -1097,7 +1173,7 @@ component DupRowItem inherits Rectangle {
             text: root.entry.folder;
             vertical-alignment: center;
             font-size: 11px;
-            color: #6B7280;
+            color: Theme.text-faint;
             overflow: elide;
             horizontal-stretch: 48;
             min-width: 0px;
@@ -1108,7 +1184,7 @@ component DupRowItem inherits Rectangle {
             horizontal-alignment: right;
             vertical-alignment: center;
             font-size: 12px;
-            color: #1A1F2B;
+            color: Theme.text-strong;
             horizontal-stretch: 10;
             min-width: 0px;
             preferred-width: 0px;
@@ -1118,7 +1194,7 @@ component DupRowItem inherits Rectangle {
             horizontal-alignment: right;
             vertical-alignment: center;
             font-size: 11px;
-            color: #5B6472;
+            color: Theme.text-soft;
             horizontal-stretch: 12;
             min-width: 0px;
             preferred-width: 0px;
@@ -1129,7 +1205,7 @@ component DupRowItem inherits Rectangle {
         y: parent.height - 1px;
         width: parent.width;
         height: 1px;
-        background: #0F172A0D;
+        background: Theme.shade-3;
     }
 }
 
@@ -1138,7 +1214,7 @@ component HistRowItem inherits Rectangle {
     in property <HistRow> entry;
     callback opened;
     height: 28px;
-    background: ta.has-hover ? #F7F8FB : transparent;
+    background: ta.has-hover ? Theme.row-hover : transparent;
     ta := TouchArea {
         mouse-cursor: pointer;
         double-clicked => { root.opened(); }
@@ -1151,15 +1227,15 @@ component HistRowItem inherits Rectangle {
             text: root.entry.path;
             vertical-alignment: center;
             font-size: 12px;
-            color: #1A1F2B;
+            color: Theme.text-strong;
             overflow: elide;
             horizontal-stretch: 46;
             min-width: 0px;
             preferred-width: 0px;
         }
-        Text { text: root.entry.before; horizontal-alignment: right; vertical-alignment: center; font-size: 11px; color: #5B6472; horizontal-stretch: 12; min-width: 0px; preferred-width: 0px; }
-        Text { text: root.entry.after; horizontal-alignment: right; vertical-alignment: center; font-size: 11px; color: #5B6472; horizontal-stretch: 12; min-width: 0px; preferred-width: 0px; }
-        Text { text: root.entry.change; horizontal-alignment: right; vertical-alignment: center; font-size: 12px; font-weight: 600; color: #1A1F2B; horizontal-stretch: 12; min-width: 0px; preferred-width: 0px; }
+        Text { text: root.entry.before; horizontal-alignment: right; vertical-alignment: center; font-size: 11px; color: Theme.text-soft; horizontal-stretch: 12; min-width: 0px; preferred-width: 0px; }
+        Text { text: root.entry.after; horizontal-alignment: right; vertical-alignment: center; font-size: 11px; color: Theme.text-soft; horizontal-stretch: 12; min-width: 0px; preferred-width: 0px; }
+        Text { text: root.entry.change; horizontal-alignment: right; vertical-alignment: center; font-size: 12px; font-weight: 600; color: Theme.text-strong; horizontal-stretch: 12; min-width: 0px; preferred-width: 0px; }
         VerticalLayout {
             alignment: center;
             horizontal-stretch: 18;
@@ -1172,7 +1248,7 @@ component HistRowItem inherits Rectangle {
                     width: parent.width * max(0.02, min(1, root.entry.share));
                     height: parent.height;
                     border-radius: 3px;
-                    background: root.entry.grew ? #D9466F : #2F7FD8;
+                    background: root.entry.grew ? Theme.grew : Theme.shrank;
                 }
             }
         }
@@ -1182,7 +1258,7 @@ component HistRowItem inherits Rectangle {
         y: parent.height - 1px;
         width: parent.width;
         height: 1px;
-        background: #0F172A0D;
+        background: Theme.shade-3;
     }
 }
 
@@ -1191,7 +1267,7 @@ component BinRowItem inherits Rectangle {
     in property <BinRow> entry;
     callback toggled;
     height: 30px;
-    background: entry.checked ? #F1EDFF : (ta.has-hover ? #F7F8FB : transparent);
+    background: entry.checked ? Theme.accent-bg : (ta.has-hover ? Theme.row-hover : transparent);
     ta := TouchArea {
         mouse-cursor: pointer;
         clicked => { root.toggled(); }
@@ -1217,7 +1293,7 @@ component BinRowItem inherits Rectangle {
             VerticalLayout {
                 alignment: center;
                 width: 13px;
-                if root.entry.dir : Icon { commands: Icons.folder; width: 13px; height: 13px; tint: #64748B; }
+                if root.entry.dir : Icon { commands: Icons.folder; width: 13px; height: 13px; tint: Theme.folder-icon; }
                 if !root.entry.dir : HorizontalLayout {
                     alignment: center;
                     Rectangle { width: 7px; height: 7px; border-radius: 2px; background: root.entry.dot; }
@@ -1228,29 +1304,29 @@ component BinRowItem inherits Rectangle {
                 vertical-alignment: center;
                 font-size: 12px;
                 font-weight: 500;
-                color: #1A1F2B;
+                color: Theme.text-strong;
                 overflow: elide;
                 horizontal-stretch: 1;
                 min-width: 0px;
             }
         }
-        Text { text: root.entry.folder; vertical-alignment: center; font-size: 11px; color: #6B7280; overflow: elide; horizontal-stretch: 44; min-width: 0px; preferred-width: 0px; }
-        Text { text: root.entry.size; horizontal-alignment: right; vertical-alignment: center; font-size: 12px; font-weight: 600; color: #1A1F2B; horizontal-stretch: 10; min-width: 0px; preferred-width: 0px; }
-        Text { text: root.entry.deleted; horizontal-alignment: right; vertical-alignment: center; font-size: 11px; color: #5B6472; horizontal-stretch: 14; min-width: 0px; preferred-width: 0px; }
+        Text { text: root.entry.folder; vertical-alignment: center; font-size: 11px; color: Theme.text-faint; overflow: elide; horizontal-stretch: 44; min-width: 0px; preferred-width: 0px; }
+        Text { text: root.entry.size; horizontal-alignment: right; vertical-alignment: center; font-size: 12px; font-weight: 600; color: Theme.text-strong; horizontal-stretch: 10; min-width: 0px; preferred-width: 0px; }
+        Text { text: root.entry.deleted; horizontal-alignment: right; vertical-alignment: center; font-size: 11px; color: Theme.text-soft; horizontal-stretch: 14; min-width: 0px; preferred-width: 0px; }
     }
     Rectangle {
         x: 0;
         y: parent.height - 1px;
         width: parent.width;
         height: 1px;
-        background: #0F172A0D;
+        background: Theme.shade-3;
     }
 }
 
 component HeaderCell inherits Text {
     font-size: 10px;
     font-weight: 600;
-    color: #6B7280;
+    color: Theme.text-faint;
     vertical-alignment: center;
     letter-spacing: 0.4px;
     min-width: 0px;
@@ -1260,12 +1336,18 @@ component HeaderCell inherits Text {
 
 export component AppWindow inherits Window {
     title: "Disky";
+    // Dark mode, for Disky's own colours and the standard widgets.
+    in property <bool> dark: false;
+    changed dark => {
+        Theme.dark = self.dark;
+        Palette.color-scheme = self.dark ? ColorScheme.dark : ColorScheme.light;
+    }
     icon: @image-url("../assets/icon/disky-64.png");
     preferred-width: 1440px;
     preferred-height: 900px;
     min-width: 760px;
     min-height: 520px;
-    background: #F6F7FB;
+    background: Theme.page;
     default-font-family: "Segoe UI";
     default-font-size: 12px;
 
@@ -1284,6 +1366,8 @@ export component AppWindow inherits Window {
     in property <string> scan-value;
     in property <string> scan-sub;
     in property <string> status-left;
+    // Following the drive's change journal: shown as a dot in the status bar.
+    in property <bool> live;
     in property <string> status-right;
     in property <string> banner-text;
     in property <string> name-header: "NAME";
@@ -1429,14 +1513,14 @@ export component AppWindow inherits Window {
         y: -320px;
         width: 1200px;
         height: 760px;
-        background: @radial-gradient(circle, #7C5CFF1C 0%, #7C5CFF00 65%);
+        background: @radial-gradient(circle, Theme.glow-violet 0%, Theme.glow-violet-0 65%);
     }
     Rectangle {
         x: -300px;
         y: root.height - 420px;
         width: 900px;
         height: 760px;
-        background: @radial-gradient(circle, #14B8A612 0%, #14B8A600 65%);
+        background: @radial-gradient(circle, Theme.glow-teal 0%, Theme.glow-teal-0 65%);
     }
 
     keys := FocusScope {
@@ -1468,13 +1552,13 @@ export component AppWindow inherits Window {
             if !root.map-full : Rectangle {
                 width: root.sidebar-collapsed ? 52px : 212px;
                 animate width { duration: 140ms; easing: ease-out; }
-                background: #FFFFFF8C;
+                background: Theme.sidebar;
                 clip: true;
                 Rectangle {
                     x: parent.width - 1px;
                     width: 1px;
                     height: parent.height;
-                    background: #0F172A12;
+                    background: Theme.line-soft;
                 }
                 VerticalLayout {
                     padding: root.sidebar-collapsed ? 6px : 10px;
@@ -1495,13 +1579,13 @@ export component AppWindow inherits Window {
                                     width: 22px;
                                     height: 22px;
                                     border-radius: 6px;
-                                    background: #EDE9FF;
-                                    Rectangle { x: 3px; y: 3px; width: 7px; height: 16px; border-radius: 2px; background: #7C5CFF; }
-                                    Rectangle { x: 12px; y: 3px; width: 7px; height: 7px; border-radius: 2px; background: #14B8A6; }
-                                    Rectangle { x: 12px; y: 12px; width: 7px; height: 7px; border-radius: 2px; background: #3B82F6; }
+                                    background: Theme.accent-bg-2;
+                                    Rectangle { x: 3px; y: 3px; width: 7px; height: 16px; border-radius: 2px; background: Theme.accent-2; }
+                                    Rectangle { x: 12px; y: 3px; width: 7px; height: 7px; border-radius: 2px; background: Theme.teal; }
+                                    Rectangle { x: 12px; y: 12px; width: 7px; height: 7px; border-radius: 2px; background: Theme.blue; }
                                 }
                             }
-                            Text { text: "Disky"; font-size: 15px; font-weight: 700; color: #111827; vertical-alignment: center; }
+                            Text { text: "Disky"; font-size: 15px; font-weight: 700; color: Theme.text; vertical-alignment: center; }
                         }
                         ToolButton {
                             icon: Icons.sidebar;
@@ -1574,7 +1658,7 @@ export component AppWindow inherits Window {
                                 last: c.last;
                                 clicked => { root.crumb-clicked(c.node); }
                             }
-                            if !c.last : Text { text: "›"; font-size: 12px; color: #9CA3AF; vertical-alignment: center; }
+                            if !c.last : Text { text: "›"; font-size: 12px; color: Theme.text-dim; vertical-alignment: center; }
                         }
                     }
                     LineEdit {
@@ -1586,7 +1670,7 @@ export component AppWindow inherits Window {
                     }
                     Rectangle {
                         border-radius: 7px;
-                        background: #0F172A0F;
+                        background: Theme.shade-4;
                         HorizontalLayout {
                             padding: 2px;
                             spacing: 2px;
@@ -1600,16 +1684,16 @@ export component AppWindow inherits Window {
                         width: 96px;
                         border-radius: 7px;
                         border-width: 1px;
-                        border-color: #0F172A1F;
-                        background: #FFFFFF;
+                        border-color: Theme.line-strong;
+                        background: Theme.card;
                         HorizontalLayout {
                             padding-left: 2px;
                             padding-right: 2px;
                             Rectangle {
                                 width: 22px;
                                 border-radius: 5px;
-                                background: minus.has-hover ? #F3F4F8 : transparent;
-                                Text { text: "−"; font-size: 14px; color: #3D4554; }
+                                background: minus.has-hover ? Theme.button-hover : transparent;
+                                Text { text: "−"; font-size: 14px; color: Theme.text-mid; }
                                 minus := TouchArea {
                                     mouse-cursor: pointer;
                                     clicked => {
@@ -1624,13 +1708,13 @@ export component AppWindow inherits Window {
                                 horizontal-alignment: center;
                                 vertical-alignment: center;
                                 font-size: 11px;
-                                color: #3D4554;
+                                color: Theme.text-mid;
                             }
                             Rectangle {
                                 width: 22px;
                                 border-radius: 5px;
-                                background: plus.has-hover ? #F3F4F8 : transparent;
-                                Text { text: "+"; font-size: 14px; color: #3D4554; }
+                                background: plus.has-hover ? Theme.button-hover : transparent;
+                                Text { text: "+"; font-size: 14px; color: Theme.text-mid; }
                                 plus := TouchArea {
                                     mouse-cursor: pointer;
                                     clicked => {
@@ -1678,21 +1762,21 @@ export component AppWindow inherits Window {
 
                 if root.banner-text != "" && !root.map-full : Rectangle {
                     border-radius: 8px;
-                    background: #EEF4FF;
+                    background: Theme.info-bg;
                     border-width: 1px;
-                    border-color: #C7D8FA;
+                    border-color: Theme.info-line;
                     HorizontalLayout {
                         padding: 6px;
                         padding-left: 10px;
                         spacing: 8px;
                         VerticalLayout {
                             alignment: center;
-                            Icon { commands: Icons.shield; tint: #2563EB; }
+                            Icon { commands: Icons.shield; tint: Theme.blue-strong; }
                         }
                         Text {
                             text: root.banner-text;
                             font-size: 12px;
-                            color: #1E3A8A;
+                            color: Theme.info-ink;
                             vertical-alignment: center;
                             wrap: word-wrap;
                             horizontal-stretch: 1;
@@ -1709,10 +1793,10 @@ export component AppWindow inherits Window {
                         if !root.map-full : Rectangle {
                             horizontal-stretch: 1;
                             min-width: 300px;
-                            background: #FFFFFF;
+                            background: Theme.card;
                             border-radius: 10px;
                             border-width: 1px;
-                            border-color: #0F172A14;
+                            border-color: Theme.line;
                             clip: true;
                             VerticalLayout {
                                 if root.buckets.length > 0 : VerticalLayout {
@@ -1723,8 +1807,8 @@ export component AppWindow inherits Window {
                                         height: 22px;
                                         padding-left: 4px;
                                         padding-right: 4px;
-                                        Text { text: root.buckets-title; font-size: 12px; font-weight: 600; color: #111827; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
-                                        Text { text: "Click a row to filter and highlight it on the map"; font-size: 10px; color: #6B7280; vertical-alignment: center; overflow: elide; horizontal-alignment: right; horizontal-stretch: 1; min-width: 0px; }
+                                        Text { text: root.buckets-title; font-size: 12px; font-weight: 600; color: Theme.text; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                                        Text { text: "Click a row to filter and highlight it on the map"; font-size: 10px; color: Theme.text-faint; vertical-alignment: center; overflow: elide; horizontal-alignment: right; horizontal-stretch: 1; min-width: 0px; }
                                     }
                                     for b[i] in root.buckets : BucketRow {
                                         item: b;
@@ -1734,7 +1818,7 @@ export component AppWindow inherits Window {
                                         }
                                     }
                                 }
-                                if root.buckets.length > 0 : Rectangle { height: 1px; background: #0F172A14; }
+                                if root.buckets.length > 0 : Rectangle { height: 1px; background: Theme.line; }
                                 Rectangle {
                                     height: 28px;
                                     HorizontalLayout {
@@ -1751,7 +1835,7 @@ export component AppWindow inherits Window {
                                         y: parent.height - 1px;
                                         width: parent.width;
                                         height: 1px;
-                                        background: #0F172A14;
+                                        background: Theme.line;
                                     }
                                 }
                                 ListView {
@@ -1771,10 +1855,10 @@ export component AppWindow inherits Window {
                         Rectangle {
                             horizontal-stretch: 2.2;
                             min-width: 360px;
-                            background: #FFFFFF;
+                            background: Theme.card;
                             border-radius: 10px;
                             border-width: 1px;
-                            border-color: #0F172A14;
+                            border-color: Theme.line;
                             VerticalLayout {
                                 padding: 5px;
                                 spacing: 5px;
@@ -1791,7 +1875,7 @@ export component AppWindow inherits Window {
                                         border-width: t.selected ? 2px : 0px;
                                         border-color: #FFFFFF;
                                         drop-shadow-blur: t.selected ? 10px : 0px;
-                                        drop-shadow-color: #6D4AFF99;
+                                        drop-shadow-color: Theme.accent-glow;
                                         clip: true;
                                         tile-ta := TouchArea {
                                             mouse-cursor: pointer;
@@ -1832,13 +1916,13 @@ export component AppWindow inherits Window {
                                             alignment: center;
                                             Rectangle { width: 9px; height: 9px; border-radius: 2px; background: l.swatch; }
                                         }
-                                        Text { text: l.name; font-size: 11px; color: #5B6472; vertical-alignment: center; }
+                                        Text { text: l.name; font-size: 11px; color: Theme.text-soft; vertical-alignment: center; }
                                     }
                                     Rectangle { horizontal-stretch: 1; }
                                     Text {
                                         text: root.map-full ? "Click to zoom · Backspace up · F or Esc to exit" : "Click to zoom · Backspace up · F for full map";
                                         font-size: 11px;
-                                        color: #6B7280;
+                                        color: Theme.text-faint;
                                         vertical-alignment: center;
                                     }
                                 }
@@ -1848,7 +1932,7 @@ export component AppWindow inherits Window {
 
                     // Scan progress, over both panels.
                     if root.scanning : Rectangle {
-                        background: #F6F7FBE6;
+                        background: Theme.page-glass;
                         border-radius: 10px;
                         TouchArea { }
                         VerticalLayout {
@@ -1859,7 +1943,7 @@ export component AppWindow inherits Window {
                                 horizontal-alignment: center;
                                 font-size: 15px;
                                 font-weight: 600;
-                                color: #111827;
+                                color: Theme.text;
                             }
                             HorizontalLayout {
                                 alignment: center;
@@ -1867,13 +1951,13 @@ export component AppWindow inherits Window {
                                     width: 340px;
                                     height: 6px;
                                     border-radius: 3px;
-                                    background: #0F172A14;
+                                    background: Theme.line;
                                     Rectangle {
                                         x: 0;
                                         width: parent.width * root.progress;
                                         height: parent.height;
                                         border-radius: 3px;
-                                        background: #6D4AFF;
+                                        background: Theme.accent;
                                     }
                                 }
                             }
@@ -1881,7 +1965,7 @@ export component AppWindow inherits Window {
                                 text: Math.round(root.progress * 100) + "%";
                                 horizontal-alignment: center;
                                 font-size: 11px;
-                                color: #5B6472;
+                                color: Theme.text-soft;
                             }
                         }
                     }
@@ -1891,13 +1975,21 @@ export component AppWindow inherits Window {
                 // Status bar
                 Rectangle {
                     height: 28px;
-                    Rectangle { x: 0; y: 0; width: parent.width; height: 1px; background: #0F172A12; }
+                    Rectangle { x: 0; y: 0; width: parent.width; height: 1px; background: Theme.line-soft; }
                     HorizontalLayout {
                         spacing: 12px;
+                        if root.live : HorizontalLayout {
+                            spacing: 5px;
+                            VerticalLayout {
+                                alignment: center;
+                                Rectangle { width: 7px; height: 7px; border-radius: 3.5px; background: Theme.teal; }
+                            }
+                            Text { text: "Live"; font-size: 11px; font-weight: 600; color: Theme.text-soft; vertical-alignment: center; }
+                        }
                         Text {
                             text: root.status-left;
                             font-size: 11px;
-                            color: #6B7280;
+                            color: Theme.text-faint;
                             vertical-alignment: center;
                             overflow: elide;
                             horizontal-stretch: 1;
@@ -1906,7 +1998,7 @@ export component AppWindow inherits Window {
                         Text {
                             text: root.status-right;
                             font-size: 11px;
-                            color: #3D4554;
+                            color: Theme.text-mid;
                             vertical-alignment: center;
                             horizontal-alignment: right;
                             overflow: elide;
@@ -1919,7 +2011,7 @@ export component AppWindow inherits Window {
                                 height: 22px;
                                 width: explorer-row.preferred-width + 14px;
                                 border-radius: 6px;
-                                background: explorer-ta.has-hover ? #EDE9FF : #F3F0FF;
+                                background: explorer-ta.has-hover ? Theme.accent-bg-2 : Theme.accent-bg-3;
                                 explorer-ta := TouchArea {
                                     mouse-cursor: pointer;
                                     clicked => { root.show-in-explorer(); }
@@ -1929,9 +2021,9 @@ export component AppWindow inherits Window {
                                     spacing: 5px;
                                     VerticalLayout {
                                         alignment: center;
-                                        Icon { commands: Icons.open; tint: #5B3DE0; width: 12px; height: 12px; stroke-width: 2px; }
+                                        Icon { commands: Icons.open; tint: Theme.accent-ink; width: 12px; height: 12px; stroke-width: 2px; }
                                     }
-                                    Text { text: "Show in Explorer"; font-size: 11px; font-weight: 600; color: #5B3DE0; vertical-alignment: center; }
+                                    Text { text: "Show in Explorer"; font-size: 11px; font-weight: 600; color: Theme.accent-ink; vertical-alignment: center; }
                                 }
                             }
                         }
@@ -1941,7 +2033,7 @@ export component AppWindow inherits Window {
 
             // ── Largest Files and Forgotten Files ───────────────────
             if root.page == 1 || root.page == 2 : Rectangle {
-                background: #F6F7FB;
+                background: Theme.page;
                 TouchArea { }
                 VerticalLayout {
                     padding: 12px;
@@ -1953,8 +2045,8 @@ export component AppWindow inherits Window {
                         VerticalLayout {
                             horizontal-stretch: 1;
                             spacing: 2px;
-                            Text { text: root.files-title; font-size: 18px; font-weight: 700; color: #111827; }
-                            Text { text: root.files-sub; font-size: 12px; color: #5B6472; overflow: elide; }
+                            Text { text: root.files-title; font-size: 18px; font-weight: 700; color: Theme.text; }
+                            Text { text: root.files-sub; font-size: 12px; color: Theme.text-soft; overflow: elide; }
                         }
                         VerticalLayout {
                             alignment: center;
@@ -1973,10 +2065,10 @@ export component AppWindow inherits Window {
                     if root.page == 2 : HorizontalLayout {
                         alignment: start;
                         spacing: 8px;
-                        Text { text: "Not changed in over"; font-size: 12px; color: #3D4554; vertical-alignment: center; }
+                        Text { text: "Not changed in over"; font-size: 12px; color: Theme.text-mid; vertical-alignment: center; }
                         Rectangle {
                             border-radius: 7px;
-                            background: #0F172A0F;
+                            background: Theme.shade-4;
                             HorizontalLayout {
                                 padding: 2px;
                                 spacing: 2px;
@@ -1991,10 +2083,10 @@ export component AppWindow inherits Window {
                             }
                         }
                         Rectangle { width: 8px; }
-                        Text { text: "At least"; font-size: 12px; color: #3D4554; vertical-alignment: center; }
+                        Text { text: "At least"; font-size: 12px; color: Theme.text-mid; vertical-alignment: center; }
                         Rectangle {
                             border-radius: 7px;
-                            background: #0F172A0F;
+                            background: Theme.shade-4;
                             HorizontalLayout {
                                 padding: 2px;
                                 spacing: 2px;
@@ -2012,22 +2104,22 @@ export component AppWindow inherits Window {
 
                     if root.files-note != "" : Rectangle {
                         border-radius: 8px;
-                        background: #ECFDF5;
+                        background: Theme.ok-bg;
                         border-width: 1px;
-                        border-color: #A7F3D0;
+                        border-color: Theme.ok-line;
                         HorizontalLayout {
                             padding: 7px;
                             padding-left: 10px;
-                            Text { text: root.files-note; font-size: 12px; color: #065F46; wrap: word-wrap; horizontal-stretch: 1; }
+                            Text { text: root.files-note; font-size: 12px; color: Theme.ok-ink; wrap: word-wrap; horizontal-stretch: 1; }
                         }
                     }
 
                     Rectangle {
                         vertical-stretch: 1;
-                        background: #FFFFFF;
+                        background: Theme.card;
                         border-radius: 10px;
                         border-width: 1px;
-                        border-color: #0F172A14;
+                        border-color: Theme.line;
                         clip: true;
                         VerticalLayout {
                             Rectangle {
@@ -2055,7 +2147,7 @@ export component AppWindow inherits Window {
                                     y: parent.height - 1px;
                                     width: parent.width;
                                     height: 1px;
-                                    background: #0F172A14;
+                                    background: Theme.line;
                                 }
                             }
                             ListView {
@@ -2075,16 +2167,16 @@ export component AppWindow inherits Window {
                             horizontal-alignment: center;
                             vertical-alignment: center;
                             font-size: 13px;
-                            color: #6B7280;
+                            color: Theme.text-faint;
                         }
                     }
 
                     Rectangle {
                         height: 44px;
-                        background: #FFFFFF;
+                        background: Theme.card;
                         border-radius: 10px;
                         border-width: 1px;
-                        border-color: #0F172A14;
+                        border-color: Theme.line;
                         HorizontalLayout {
                             padding-left: 12px;
                             padding-right: 8px;
@@ -2093,7 +2185,7 @@ export component AppWindow inherits Window {
                                 text: root.files-selection;
                                 font-size: 12px;
                                 font-weight: root.files-any-checked ? 600 : 400;
-                                color: #1A1F2B;
+                                color: Theme.text-strong;
                                 vertical-alignment: center;
                                 overflow: elide;
                                 horizontal-stretch: 1;
@@ -2102,7 +2194,7 @@ export component AppWindow inherits Window {
                             Text {
                                 text: "Double-click a file to show it in Explorer";
                                 font-size: 11px;
-                                color: #6B7280;
+                                color: Theme.text-faint;
                                 vertical-alignment: center;
                                 overflow: elide;
                                 min-width: 0px;
@@ -2132,7 +2224,7 @@ export component AppWindow inherits Window {
 
             // ── Duplicates ──────────────────────────────────────────
             if root.page == 3 : Rectangle {
-                background: #F6F7FB;
+                background: Theme.page;
                 TouchArea { }
                 VerticalLayout {
                     padding: 12px;
@@ -2141,18 +2233,18 @@ export component AppWindow inherits Window {
 
                     VerticalLayout {
                         spacing: 2px;
-                        Text { text: "Duplicates"; font-size: 18px; font-weight: 700; color: #111827; }
-                        Text { text: root.dup-sub; font-size: 12px; color: #5B6472; overflow: elide; }
+                        Text { text: "Duplicates"; font-size: 18px; font-weight: 700; color: Theme.text; }
+                        Text { text: root.dup-sub; font-size: 12px; color: Theme.text-soft; overflow: elide; }
                     }
 
                     HorizontalLayout {
                         alignment: start;
                         spacing: 8px;
                         height: 28px;
-                        Text { text: "Files of at least"; font-size: 12px; color: #3D4554; vertical-alignment: center; }
+                        Text { text: "Files of at least"; font-size: 12px; color: Theme.text-mid; vertical-alignment: center; }
                         Rectangle {
                             border-radius: 7px;
-                            background: #0F172A0F;
+                            background: Theme.shade-4;
                             HorizontalLayout {
                                 padding: 2px;
                                 spacing: 2px;
@@ -2181,17 +2273,17 @@ export component AppWindow inherits Window {
                                     width: 220px;
                                     height: 6px;
                                     border-radius: 3px;
-                                    background: #0F172A14;
+                                    background: Theme.line;
                                     Rectangle {
                                         x: 0;
                                         width: parent.width * root.dup-progress;
                                         height: parent.height;
                                         border-radius: 3px;
-                                        background: #6D4AFF;
+                                        background: Theme.accent;
                                     }
                                 }
                             }
-                            Text { text: Math.round(root.dup-progress * 100) + "%"; font-size: 11px; color: #5B6472; vertical-alignment: center; }
+                            Text { text: Math.round(root.dup-progress * 100) + "%"; font-size: 11px; color: Theme.text-soft; vertical-alignment: center; }
                             ToolButton {
                                 text: "Cancel";
                                 clicked => { root.dup-cancel(); }
@@ -2201,22 +2293,22 @@ export component AppWindow inherits Window {
 
                     if root.files-note != "" : Rectangle {
                         border-radius: 8px;
-                        background: #EEF4FF;
+                        background: Theme.info-bg;
                         border-width: 1px;
-                        border-color: #C7D8FA;
+                        border-color: Theme.info-line;
                         HorizontalLayout {
                             padding: 7px;
                             padding-left: 10px;
-                            Text { text: root.files-note; font-size: 12px; color: #1E3A8A; wrap: word-wrap; horizontal-stretch: 1; }
+                            Text { text: root.files-note; font-size: 12px; color: Theme.info-ink; wrap: word-wrap; horizontal-stretch: 1; }
                         }
                     }
 
                     Rectangle {
                         vertical-stretch: 1;
-                        background: #FFFFFF;
+                        background: Theme.card;
                         border-radius: 10px;
                         border-width: 1px;
-                        border-color: #0F172A14;
+                        border-color: Theme.line;
                         clip: true;
                         VerticalLayout {
                             Rectangle {
@@ -2235,7 +2327,7 @@ export component AppWindow inherits Window {
                                     y: parent.height - 1px;
                                     width: parent.width;
                                     height: 1px;
-                                    background: #0F172A14;
+                                    background: Theme.line;
                                 }
                             }
                             ListView {
@@ -2259,16 +2351,16 @@ export component AppWindow inherits Window {
                             horizontal-alignment: center;
                             vertical-alignment: center;
                             font-size: 13px;
-                            color: #6B7280;
+                            color: Theme.text-faint;
                         }
                     }
 
                     Rectangle {
                         height: 44px;
-                        background: #FFFFFF;
+                        background: Theme.card;
                         border-radius: 10px;
                         border-width: 1px;
-                        border-color: #0F172A14;
+                        border-color: Theme.line;
                         HorizontalLayout {
                             padding-left: 12px;
                             padding-right: 8px;
@@ -2277,7 +2369,7 @@ export component AppWindow inherits Window {
                                 text: root.files-selection;
                                 font-size: 12px;
                                 font-weight: root.files-any-checked ? 600 : 400;
-                                color: #1A1F2B;
+                                color: Theme.text-strong;
                                 vertical-alignment: center;
                                 overflow: elide;
                                 horizontal-stretch: 1;
@@ -2316,7 +2408,7 @@ export component AppWindow inherits Window {
 
             // ── History ─────────────────────────────────────────────
             if root.page == 4 : Rectangle {
-                background: #F6F7FB;
+                background: Theme.page;
                 TouchArea { }
                 VerticalLayout {
                     padding: 12px;
@@ -2325,8 +2417,8 @@ export component AppWindow inherits Window {
 
                     VerticalLayout {
                         spacing: 2px;
-                        Text { text: root.hist-title; font-size: 18px; font-weight: 700; color: #111827; }
-                        Text { text: root.hist-sub; font-size: 12px; color: #5B6472; overflow: elide; }
+                        Text { text: root.hist-title; font-size: 18px; font-weight: 700; color: Theme.text; }
+                        Text { text: root.hist-sub; font-size: 12px; color: Theme.text-soft; overflow: elide; }
                     }
 
                     if root.hist-count > 0 : HorizontalLayout {
@@ -2340,28 +2432,28 @@ export component AppWindow inherits Window {
                     // growth, down for shrinking, all starting at the zero line.
                     if root.hist-count > 0 : Rectangle {
                         height: 200px;
-                        background: #FFFFFF;
+                        background: Theme.card;
                         border-radius: 10px;
                         border-width: 1px;
-                        border-color: #0F172A14;
+                        border-color: Theme.line;
                         VerticalLayout {
                             padding: 12px;
                             padding-bottom: 8px;
                             spacing: 6px;
                             HorizontalLayout {
                                 spacing: 14px;
-                                Text { text: "Change in used space at each scan"; font-size: 12px; font-weight: 600; color: #111827; vertical-alignment: center; horizontal-stretch: 0; }
-                                for l in [{ name: "Grew", c: #D9466F }, { name: "Shrank", c: #2F7FD8 }, { name: "First scan", c: #CBD5E1 }] : HorizontalLayout {
+                                Text { text: "Change in used space at each scan"; font-size: 12px; font-weight: 600; color: Theme.text; vertical-alignment: center; horizontal-stretch: 0; }
+                                for l in [{ name: "Grew", c: Theme.grew }, { name: "Shrank", c: Theme.shrank }, { name: "First scan", c: Theme.neutral-bar }] : HorizontalLayout {
                                     horizontal-stretch: 0;
                                     spacing: 5px;
                                     VerticalLayout {
                                         alignment: center;
                                         Rectangle { width: 9px; height: 9px; border-radius: 2px; background: l.c; }
                                     }
-                                    Text { text: l.name; font-size: 11px; color: #5B6472; vertical-alignment: center; }
+                                    Text { text: l.name; font-size: 11px; color: Theme.text-soft; vertical-alignment: center; }
                                 }
                                 Rectangle { horizontal-stretch: 1; }
-                                Text { text: "Click a bar to compare that scan with the latest"; font-size: 10px; color: #6B7280; vertical-alignment: center; }
+                                Text { text: "Click a bar to compare that scan with the latest"; font-size: 10px; color: Theme.text-faint; vertical-alignment: center; }
                             }
                             chart := Rectangle {
                                 vertical-stretch: 1;
@@ -2370,16 +2462,16 @@ export component AppWindow inherits Window {
                                     y: parent.height / 2;
                                     width: parent.width;
                                     height: 1px;
-                                    background: #0F172A26;
+                                    background: Theme.shade-5;
                                 }
                                 for b[i] in root.hist-bars : Rectangle {
                                     x: i * chart.slot;
                                     width: chart.slot;
                                     height: parent.height;
                                     border-radius: 6px;
-                                    background: b.selected ? #6D4AFF14 : (bar-ta.has-hover ? #0F172A08 : transparent);
+                                    background: b.selected ? Theme.accent-wash : (bar-ta.has-hover ? Theme.shade-1 : transparent);
                                     border-width: b.selected ? 1px : 0px;
-                                    border-color: #CFC2FF;
+                                    border-color: Theme.accent-line;
                                     accessible-role: button;
                                     accessible-label: b.info;
                                     Rectangle {
@@ -2388,7 +2480,7 @@ export component AppWindow inherits Window {
                                         height: b.first ? 3px : max(3px, abs(b.value) * (parent.height / 2 - 6px));
                                         y: b.value >= 0 ? parent.height / 2 - self.height : parent.height / 2 + 1px;
                                         border-radius: min(4px, self.width / 2);
-                                        background: b.first ? #CBD5E1 : (b.value >= 0 ? #D9466F : #2F7FD8);
+                                        background: b.first ? Theme.neutral-bar : (b.value >= 0 ? Theme.grew : Theme.shrank);
                                     }
                                     bar-ta := TouchArea {
                                         mouse-cursor: b.latest ? MouseCursor.default : MouseCursor.pointer;
@@ -2414,14 +2506,14 @@ export component AppWindow inherits Window {
                                     text: b.latest ? "Latest" : b.label;
                                     horizontal-alignment: center;
                                     font-size: 10px;
-                                    color: #6B7280;
+                                    color: Theme.text-faint;
                                     overflow: clip;
                                 }
                             }
                             Text {
                                 text: root.hist-hover >= 0 ? root.hist-bars[root.hist-hover].info : root.hist-bars[root.hist-bars.length - 1].info;
                                 font-size: 11px;
-                                color: #3D4554;
+                                color: Theme.text-mid;
                                 overflow: elide;
                             }
                         }
@@ -2429,18 +2521,18 @@ export component AppWindow inherits Window {
 
                     Rectangle {
                         vertical-stretch: 1;
-                        background: #FFFFFF;
+                        background: Theme.card;
                         border-radius: 10px;
                         border-width: 1px;
-                        border-color: #0F172A14;
+                        border-color: Theme.line;
                         clip: true;
                         VerticalLayout {
                             if root.hist-compare != "" : HorizontalLayout {
                                 height: 30px;
                                 padding-left: 12px;
                                 padding-right: 12px;
-                                Text { text: root.hist-compare; font-size: 12px; font-weight: 600; color: #111827; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
-                                Text { text: "Double-click a folder to open it on the Disk Map"; font-size: 10px; color: #6B7280; vertical-alignment: center; }
+                                Text { text: root.hist-compare; font-size: 12px; font-weight: 600; color: Theme.text; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                                Text { text: "Double-click a folder to open it on the Disk Map"; font-size: 10px; color: Theme.text-faint; vertical-alignment: center; }
                             }
                             Rectangle {
                                 height: 26px;
@@ -2459,7 +2551,7 @@ export component AppWindow inherits Window {
                                     y: parent.height - 1px;
                                     width: parent.width;
                                     height: 1px;
-                                    background: #0F172A14;
+                                    background: Theme.line;
                                 }
                             }
                             ListView {
@@ -2480,7 +2572,7 @@ export component AppWindow inherits Window {
                             horizontal-alignment: center;
                             vertical-alignment: center;
                             font-size: 13px;
-                            color: #6B7280;
+                            color: Theme.text-faint;
                         }
                     }
                 }
@@ -2488,7 +2580,7 @@ export component AppWindow inherits Window {
 
             // ── Settings ────────────────────────────────────────────
             if root.page == 8 : Rectangle {
-                background: #F6F7FB;
+                background: Theme.page;
                 TouchArea { }
                 VerticalLayout {
                     padding: 12px;
@@ -2500,8 +2592,8 @@ export component AppWindow inherits Window {
                         VerticalLayout {
                             horizontal-stretch: 1;
                             spacing: 2px;
-                            Text { text: "Settings"; font-size: 18px; font-weight: 700; color: #111827; }
-                            Text { text: "Every change is saved as you make it, and most apply at once."; font-size: 12px; color: #5B6472; overflow: elide; }
+                            Text { text: "Settings"; font-size: 18px; font-weight: 700; color: Theme.text; }
+                            Text { text: "Every change is saved as you make it, and most apply at once."; font-size: 12px; color: Theme.text-soft; overflow: elide; }
                         }
                         if root.settings-restart : VerticalLayout {
                             alignment: center;
@@ -2509,12 +2601,12 @@ export component AppWindow inherits Window {
                                 height: 30px;
                                 width: restart-row.preferred-width + 16px;
                                 border-radius: 8px;
-                                background: #FEF3C7;
+                                background: Theme.warn-bg;
                                 restart-row := HorizontalLayout {
                                     padding-left: 10px;
                                     padding-right: 1px;
                                     spacing: 10px;
-                                    Text { text: "Some changes apply after a restart"; font-size: 12px; color: #92400E; vertical-alignment: center; }
+                                    Text { text: "Some changes apply after a restart"; font-size: 12px; color: Theme.warn-ink; vertical-alignment: center; }
                                     VerticalLayout {
                                         alignment: center;
                                         ToolButton { text: "Restart now"; clicked => { root.setting-action("restart"); } }
@@ -2526,13 +2618,13 @@ export component AppWindow inherits Window {
 
                     if root.files-note != "" : Rectangle {
                         border-radius: 8px;
-                        background: #EEF4FF;
+                        background: Theme.info-bg;
                         border-width: 1px;
-                        border-color: #C7D8FA;
+                        border-color: Theme.info-line;
                         HorizontalLayout {
                             padding: 7px;
                             padding-left: 10px;
-                            Text { text: root.files-note; font-size: 12px; color: #1E3A8A; wrap: word-wrap; horizontal-stretch: 1; }
+                            Text { text: root.files-note; font-size: 12px; color: Theme.info-ink; wrap: word-wrap; horizontal-stretch: 1; }
                         }
                     }
 
@@ -2543,10 +2635,10 @@ export component AppWindow inherits Window {
                         // Sections and search
                         Rectangle {
                             width: 196px;
-                            background: #FFFFFF;
+                            background: Theme.card;
                             border-radius: 10px;
                             border-width: 1px;
-                            border-color: #0F172A14;
+                            border-color: Theme.line;
                             VerticalLayout {
                                 padding: 8px;
                                 spacing: 2px;
@@ -2569,10 +2661,10 @@ export component AppWindow inherits Window {
                         // The rows
                         Rectangle {
                             horizontal-stretch: 1;
-                            background: #FFFFFF;
+                            background: Theme.card;
                             border-radius: 10px;
                             border-width: 1px;
-                            border-color: #0F172A14;
+                            border-color: Theme.line;
                             clip: true;
                             sv := ScrollView {
                                 rows-layout := VerticalLayout {
@@ -2584,7 +2676,7 @@ export component AppWindow inherits Window {
                                     padding-bottom: 14px;
                                     for r[i] in root.settings-rows : VerticalLayout {
                                         vertical-stretch: 0;
-                                        if i > 0 && r.kind != 5 && root.settings-rows[i - 1].kind != 5 : Rectangle { height: 1px; background: #0F172A0D; }
+                                        if i > 0 && r.kind != 5 && root.settings-rows[i - 1].kind != 5 : Rectangle { height: 1px; background: Theme.shade-3; }
                                         SettingRowItem {
                                             setting: r;
                                             toggled(k) => { root.setting-toggled(k); }
@@ -2603,7 +2695,7 @@ export component AppWindow inherits Window {
 
             // ── Junk Sweeper ────────────────────────────────────────
             if root.page == 5 : Rectangle {
-                background: #F6F7FB;
+                background: Theme.page;
                 TouchArea { }
                 VerticalLayout {
                     padding: 12px;
@@ -2615,8 +2707,8 @@ export component AppWindow inherits Window {
                         VerticalLayout {
                             horizontal-stretch: 1;
                             spacing: 2px;
-                            Text { text: "Junk Sweeper"; font-size: 18px; font-weight: 700; color: #111827; }
-                            Text { text: root.junk-sub; font-size: 12px; color: #5B6472; overflow: elide; }
+                            Text { text: "Junk Sweeper"; font-size: 18px; font-weight: 700; color: Theme.text; }
+                            Text { text: root.junk-sub; font-size: 12px; color: Theme.text-soft; overflow: elide; }
                         }
                         if !root.junk-running : VerticalLayout {
                             alignment: center;
@@ -2631,24 +2723,24 @@ export component AppWindow inherits Window {
                     if root.junk-running : HorizontalLayout {
                         spacing: 10px;
                         height: 28px;
-                        Text { text: root.junk-progress-text; font-size: 12px; color: #3D4554; vertical-alignment: center; }
+                        Text { text: root.junk-progress-text; font-size: 12px; color: Theme.text-mid; vertical-alignment: center; }
                         VerticalLayout {
                             alignment: center;
                             Rectangle {
                                 width: 220px;
                                 height: 6px;
                                 border-radius: 3px;
-                                background: #0F172A14;
+                                background: Theme.line;
                                 Rectangle {
                                     x: 0;
                                     width: parent.width * root.junk-progress;
                                     height: parent.height;
                                     border-radius: 3px;
-                                    background: #6D4AFF;
+                                    background: Theme.accent;
                                 }
                             }
                         }
-                        Text { text: Math.round(root.junk-progress * 100) + "%"; font-size: 11px; color: #5B6472; vertical-alignment: center; }
+                        Text { text: Math.round(root.junk-progress * 100) + "%"; font-size: 11px; color: Theme.text-soft; vertical-alignment: center; }
                         ToolButton {
                             text: "Stop";
                             clicked => { root.junk-cancel(); }
@@ -2658,22 +2750,22 @@ export component AppWindow inherits Window {
 
                     if root.files-note != "" : Rectangle {
                         border-radius: 8px;
-                        background: #EEF4FF;
+                        background: Theme.info-bg;
                         border-width: 1px;
-                        border-color: #C7D8FA;
+                        border-color: Theme.info-line;
                         HorizontalLayout {
                             padding: 7px;
                             padding-left: 10px;
-                            Text { text: root.files-note; font-size: 12px; color: #1E3A8A; wrap: word-wrap; horizontal-stretch: 1; }
+                            Text { text: root.files-note; font-size: 12px; color: Theme.info-ink; wrap: word-wrap; horizontal-stretch: 1; }
                         }
                     }
 
                     Rectangle {
                         vertical-stretch: 1;
-                        background: #FFFFFF;
+                        background: Theme.card;
                         border-radius: 10px;
                         border-width: 1px;
-                        border-color: #0F172A14;
+                        border-color: Theme.line;
                         clip: true;
                         VerticalLayout {
                             Rectangle {
@@ -2702,7 +2794,7 @@ export component AppWindow inherits Window {
                                     y: parent.height - 1px;
                                     width: parent.width;
                                     height: 1px;
-                                    background: #0F172A14;
+                                    background: Theme.line;
                                 }
                             }
                             ListView {
@@ -2729,16 +2821,16 @@ export component AppWindow inherits Window {
                             horizontal-alignment: center;
                             vertical-alignment: center;
                             font-size: 13px;
-                            color: #6B7280;
+                            color: Theme.text-faint;
                         }
                     }
 
                     Rectangle {
                         height: 44px;
-                        background: #FFFFFF;
+                        background: Theme.card;
                         border-radius: 10px;
                         border-width: 1px;
-                        border-color: #0F172A14;
+                        border-color: Theme.line;
                         HorizontalLayout {
                             padding-left: 12px;
                             padding-right: 8px;
@@ -2747,7 +2839,7 @@ export component AppWindow inherits Window {
                                 text: root.junk-selection;
                                 font-size: 12px;
                                 font-weight: root.junk-any ? 600 : 400;
-                                color: #1A1F2B;
+                                color: Theme.text-strong;
                                 vertical-alignment: center;
                                 overflow: elide;
                                 horizontal-stretch: 1;
@@ -2786,7 +2878,7 @@ export component AppWindow inherits Window {
 
             // ── Recycle Bin ─────────────────────────────────────────
             if root.page == 7 : Rectangle {
-                background: #F6F7FB;
+                background: Theme.page;
                 TouchArea { }
                 VerticalLayout {
                     padding: 12px;
@@ -2798,8 +2890,8 @@ export component AppWindow inherits Window {
                         VerticalLayout {
                             horizontal-stretch: 1;
                             spacing: 2px;
-                            Text { text: "Recycle Bin"; font-size: 18px; font-weight: 700; color: #111827; }
-                            Text { text: root.bin-sub; font-size: 12px; color: #5B6472; overflow: elide; }
+                            Text { text: "Recycle Bin"; font-size: 18px; font-weight: 700; color: Theme.text; }
+                            Text { text: root.bin-sub; font-size: 12px; color: Theme.text-soft; overflow: elide; }
                         }
                         VerticalLayout {
                             alignment: center;
@@ -2824,22 +2916,22 @@ export component AppWindow inherits Window {
 
                     if root.files-note != "" : Rectangle {
                         border-radius: 8px;
-                        background: #EEF4FF;
+                        background: Theme.info-bg;
                         border-width: 1px;
-                        border-color: #C7D8FA;
+                        border-color: Theme.info-line;
                         HorizontalLayout {
                             padding: 7px;
                             padding-left: 10px;
-                            Text { text: root.files-note; font-size: 12px; color: #1E3A8A; wrap: word-wrap; horizontal-stretch: 1; }
+                            Text { text: root.files-note; font-size: 12px; color: Theme.info-ink; wrap: word-wrap; horizontal-stretch: 1; }
                         }
                     }
 
                     Rectangle {
                         vertical-stretch: 1;
-                        background: #FFFFFF;
+                        background: Theme.card;
                         border-radius: 10px;
                         border-width: 1px;
-                        border-color: #0F172A14;
+                        border-color: Theme.line;
                         clip: true;
                         VerticalLayout {
                             Rectangle {
@@ -2867,7 +2959,7 @@ export component AppWindow inherits Window {
                                     y: parent.height - 1px;
                                     width: parent.width;
                                     height: 1px;
-                                    background: #0F172A14;
+                                    background: Theme.line;
                                 }
                             }
                             ListView {
@@ -2886,16 +2978,16 @@ export component AppWindow inherits Window {
                             horizontal-alignment: center;
                             vertical-alignment: center;
                             font-size: 13px;
-                            color: #6B7280;
+                            color: Theme.text-faint;
                         }
                     }
 
                     Rectangle {
                         height: 44px;
-                        background: #FFFFFF;
+                        background: Theme.card;
                         border-radius: 10px;
                         border-width: 1px;
-                        border-color: #0F172A14;
+                        border-color: Theme.line;
                         HorizontalLayout {
                             padding-left: 12px;
                             padding-right: 8px;
@@ -2904,7 +2996,7 @@ export component AppWindow inherits Window {
                                 text: root.files-selection;
                                 font-size: 12px;
                                 font-weight: root.files-any-checked ? 600 : 400;
-                                color: #1A1F2B;
+                                color: Theme.text-strong;
                                 vertical-alignment: center;
                                 overflow: elide;
                                 horizontal-stretch: 1;
@@ -2946,18 +3038,18 @@ export component AppWindow inherits Window {
 
         // ── "Move to the Recycle Bin?" ──────────────────────────────
         if root.confirm-open : Rectangle {
-            background: #0F172A59;
+            background: Theme.scrim;
             TouchArea { }
             Rectangle {
                 width: 460px;
                 height: dialog.preferred-height;
                 x: (parent.width - self.width) / 2;
                 y: (parent.height - self.height) / 2;
-                background: #FFFFFF;
+                background: Theme.card;
                 border-radius: 12px;
                 drop-shadow-blur: 30px;
                 drop-shadow-offset-y: 8px;
-                drop-shadow-color: #0F172A40;
+                drop-shadow-color: Theme.knob-shadow;
                 dialog := VerticalLayout {
                     padding: 20px;
                     spacing: 12px;
@@ -2967,12 +3059,12 @@ export component AppWindow inherits Window {
                             width: 34px;
                             height: 34px;
                             border-radius: 17px;
-                            background: #FEE2E2;
+                            background: Theme.danger-bg-2;
                             Icon {
                                 x: (parent.width - self.width) / 2;
                                 y: (parent.height - self.height) / 2;
                                 commands: Icons.trash;
-                                tint: #DC2626;
+                                tint: Theme.danger;
                                 width: 17px;
                                 height: 17px;
                             }
@@ -2981,7 +3073,7 @@ export component AppWindow inherits Window {
                             text: root.confirm-title;
                             font-size: 15px;
                             font-weight: 700;
-                            color: #111827;
+                            color: Theme.text;
                             vertical-alignment: center;
                             wrap: word-wrap;
                             horizontal-stretch: 1;
@@ -2991,7 +3083,7 @@ export component AppWindow inherits Window {
                     Text {
                         text: root.confirm-text;
                         font-size: 12px;
-                        color: #3D4554;
+                        color: Theme.text-mid;
                         wrap: word-wrap;
                     }
                     HorizontalLayout {

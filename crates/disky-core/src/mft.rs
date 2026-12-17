@@ -411,6 +411,9 @@ fn build_tree(letter: char, recs: &[Rec], names: &[u16]) -> Tree {
         tree.finish();
         return tree;
     }
+    // Record number to node, for live updates from the change journal.
+    let mut records = vec![NONE; n];
+    records[ROOT_RECORD] = ROOT;
     let mut stack: Vec<(u32, u32)> = Vec::new();
     let mut c = first[ROOT_RECORD];
     while c != NONE {
@@ -422,6 +425,7 @@ fn build_tree(letter: char, recs: &[Rec], names: &[u16]) -> Tree {
         let name = &names[r.name_start as usize..r.name_start as usize + r.name_len as usize];
         let dir = r.flags & IS_DIR != 0;
         let node = tree.add_utf16(parent, name, dir, r.size, r.logical, r.mtime);
+        records[ri as usize] = node;
         if dir {
             let mut c = first[ri as usize];
             while c != NONE {
@@ -431,6 +435,7 @@ fn build_tree(letter: char, recs: &[Rec], names: &[u16]) -> Tree {
         }
     }
     tree.finish();
+    tree.set_records(records);
     tree
 }
 

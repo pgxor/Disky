@@ -15,7 +15,8 @@ cargo test -p disky-core tree::tests::aggregates_sizes_and_paths   # a single te
 cargo fmt --all
 cargo clippy --release --all-targets          # expected to be warning-free
 cargo run --release -p disky-core --example scan -- C   # CLI scan, prints timings, memory and treemap tiles
-cargo run --release -p disky-app --example ui_memory -- [collapsed] [nocards] [full]   # UI with sample data, closes after 6 s
+cargo run --release -p disky-core --example live -- C   # scan, then print change-journal updates for 60 s (elevated)
+cargo run --release -p disky-app --example ui_memory -- [collapsed] [nocards] [full] [dark] [settings|junk|files|...] [shot=x.bmp]   # UI with sample data; shot= renders off screen
 ```
 
 - The app embeds a `requireAdministrator` manifest (`crates/disky-app/build.rs`) and also checks elevation at runtime (`src/admin.rs`). It only starts from an elevated context.
@@ -42,16 +43,22 @@ The workspace has two crates.
 - All names live in one shared string. Children are linked through `first_child`/`next_sibling`.
 - A parent's index is always lower than its children's, so `finish()` adds up folder sizes in a single reverse pass.
 
-**`mapped.rs` and `Tree::spill_to_disk()`.** After a scan, the node array and the names are written to a temp file and memory-mapped read-only.
+**`mapped.rs` and `Tree::spill_to_disk()`.** After a scan, the node array, the names and the MFT record index are written to a temp file and memory-mapped copy-on-write (`PAGE_WRITECOPY`).
 - The file is opened with `FILE_FLAG_DELETE_ON_CLOSE`, so it disappears when Disky exits.
-- This is what keeps Task Manager's number small: mapped file pages don't count as private working set.
-- Once the tree is mapped, `add()` panics. All mutation must happen before the spill.
+- This is what keeps Task Manager's number small: mapped file pages don't count as private working set. Only pages that live updates write to become private (4 KB each).
+- The nodes and names parts have spare room after the data (zero-filled, not resident until used) for files created after the scan. `Tree` tracks the used lengths in `mapped_len`.
+- Once the tree is mapped, `add()` panics. After a scan, only the `live_*` methods change it.
+
+**Live updates.** `mft.rs` gives the tree a record → node table (`set_records`). `usn.rs` reads the NTFS USN journal (`FSCTL_READ_USN_JOURNAL`, close records only), dedupes per file, and stats each changed file by ID (`OpenFileById`). `Tree::live_upsert`/`live_remove` apply changes in place: sizes, file counts and newest times are adjusted up the parent chain. The journal position is taken *before* the MFT read, so changes during the scan are replayed; both operations are idempotent.
+- Removed nodes keep their slot with `parent = NONE` (`is_gone`). Forward passes skip them because their parent is never "seen".
+- A move under a folder with a higher index clears `is_ordered()`. Code that walks `all()` relying on parent order must use `Tree::below(view, f)` and index its scratch arrays from 0 when unordered (see `insights.rs`).
+- `src/live.rs` in the app runs the reader thread (every 2 s), applies batches on the UI thread, redraws the map page, and stops on a rescan, a drive change, a lost journal or `Full` (spare room used up).
 
 **`treemap.rs`** builds a squarified layout for one zoom level only.
 - It is limited by `Options`: `max_depth`, `min_area`, and `max_tiles` (1500).
 - Tiles too small to show are merged into "small items" tiles (`Tile::other`).
 
-**`insights.rs`** powers the Size heat, Age and Kind pages. One forward pass over `Tree::all()` (relying on parents having lower indexes) produces per-group bytes and file counts, the largest files (optionally in one group), and per-group bytes for each folder tile, which colours and fades the tiles. It takes about 10 ms per million files, or about 35 ms for Kind, which reads every name. The classification (`kind_of`, `age_group`, `size_class`) lives here; group colours are in the app's `colors.rs`.
+**`insights.rs`** powers the Size heat, Age and Kind pages. One forward pass via `Tree::below()` (relying on parents having lower indexes, or a folder walk after live moves) produces per-group bytes and file counts, the largest files (optionally in one group), and per-group bytes for each folder tile, which colours and fades the tiles. It takes about 10 ms per million files, or about 35 ms for Kind, which reads every name. The classification (`kind_of`, `age_group`, `size_class`) lives here; group colours are in the app's `colors.rs`.
 
 **Also:** `volumes.rs` lists the drives, and `units.rs` formats sizes, counts and ages.
 
@@ -88,6 +95,10 @@ The workspace has two crates.
 - Safety rules: reparse points are never followed or deleted; a key that recurses or matches everything inside a protected top-level folder (`Env::is_protected`) is skipped; paths are canonicalised, so a file reached through a junction counts once. Winapp2 entries whose names contain a `PERSONAL` word, or that carry a `Warning=`, are never ticked by default.
 - `scan` only measures: per-rule hashes are merged in rule order, so a file matched by several rules counts once. `clean` walks the rules again and deletes. Neither keeps the rules: `src/junk_page.rs` parses them on the worker thread and keeps only the found items. Deletion is permanent, not to the Recycle Bin, after the shared confirm dialog.
 - `cargo run --release -p disky-core --example junk` prints what would be cleaned. It never deletes.
+
+**Window placement.** `src/window.rs` shrinks the window to at most 92% of its monitor's work area and centres it, right after the native window first exists (a 15 ms timer in `main` retries until it does). Without it, 1440 x 900 at 150% scaling runs off a 1080p screen.
+
+**Theme.** Every UI colour in `app.slint` is a token of the `Theme` global, with a light and a dark value (`dark ? … : …`). Never write a hex colour in a component; add a token. `AppWindow.dark` sets `Theme.dark` and the std-widgets `Palette.color-scheme`. `src/theme.rs` reads Windows' app mode from the registry (Settings: Light / Dark / Like Windows, re-checked every 3 s) and darkens the title bar with `DwmSetWindowAttribute`. White ink on violet buttons, the switch knob and the selected tile border stay `#FFFFFF` in both themes.
 
 **`src/colors.rs`** holds the colour families, one per top-level folder, plus the heat, age and kind palettes. Every leaf colour must keep WCAG AA contrast (4.5:1) with white text.
 

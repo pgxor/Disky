@@ -1,7 +1,12 @@
-//! A read-only, memory-mapped temporary file.
+//! A memory-mapped temporary file, mapped copy-on-write.
 //!
 //! The file is opened with FILE_FLAG_DELETE_ON_CLOSE, so Windows deletes it
 //! as soon as Disky closes it, including when the process crashes.
+//!
+//! Reading costs no private memory: the pages belong to the Windows file
+//! cache. Writing to a page (live updates from the change journal) gives
+//! the process its own private copy of that one 4 KB page; the file on
+//! disk never changes.
 
 use std::fs::{File, OpenOptions};
 use std::io::{self, Write};
@@ -11,7 +16,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
 use windows_sys::Win32::System::Memory::{
-    CreateFileMappingW, FILE_MAP_READ, MEMORY_MAPPED_VIEW_ADDRESS, MapViewOfFile, PAGE_READONLY,
+    CreateFileMappingW, FILE_MAP_COPY, MEMORY_MAPPED_VIEW_ADDRESS, MapViewOfFile, PAGE_WRITECOPY,
     UnmapViewOfFile,
 };
 
@@ -21,19 +26,20 @@ const FILE_FLAG_DELETE_ON_CLOSE: u32 = 0x0400_0000;
 pub struct MappedFile {
     view: MEMORY_MAPPED_VIEW_ADDRESS,
     mapping: HANDLE,
-    /// (offset, length) of each part, in bytes.
+    /// (offset, length with spare room) of each part, in bytes.
     parts: Vec<(usize, usize)>,
     _file: File,
 }
 
-// The view is read-only and lives as long as this value.
+// The view lives as long as this value, and is only written through `&mut self`.
 unsafe impl Send for MappedFile {}
 unsafe impl Sync for MappedFile {}
 
 impl MappedFile {
     /// Writes `parts` one after another (each starting on an 8-byte boundary)
-    /// to a new temporary file and maps it.
-    pub fn create(parts: &[&[u8]], dir: Option<&std::path::Path>) -> io::Result<Self> {
+    /// to a new temporary file and maps it. Each part is `(data, spare, fill)`:
+    /// `spare` more bytes of `fill` follow the data, room to grow into.
+    pub fn create(parts: &[(&[u8], usize, u8)], dir: Option<&std::path::Path>) -> io::Result<Self> {
         static COUNTER: AtomicU32 = AtomicU32::new(0);
         let dir = dir.map_or_else(std::env::temp_dir, std::path::Path::to_path_buf);
         let path = dir.join(format!(
@@ -54,13 +60,20 @@ impl MappedFile {
         let mut pos = 0usize;
         {
             let mut w = io::BufWriter::with_capacity(1 << 20, &mut file);
-            for p in parts {
+            for &(p, spare, fill) in parts {
                 let pad = pos.next_multiple_of(8) - pos;
                 w.write_all(&[0u8; 8][..pad])?;
                 pos += pad;
-                offsets.push((pos, p.len()));
+                offsets.push((pos, p.len() + spare));
                 w.write_all(p)?;
-                pos += p.len();
+                let block = [fill; 4096];
+                let mut left = spare;
+                while left > 0 {
+                    let n = left.min(block.len());
+                    w.write_all(&block[..n])?;
+                    left -= n;
+                }
+                pos += p.len() + spare;
             }
             w.flush()?;
         }
@@ -73,7 +86,7 @@ impl MappedFile {
             CreateFileMappingW(
                 handle,
                 std::ptr::null(),
-                PAGE_READONLY,
+                PAGE_WRITECOPY,
                 0,
                 0,
                 std::ptr::null(),
@@ -82,7 +95,7 @@ impl MappedFile {
         if mapping.is_null() {
             return Err(io::Error::last_os_error());
         }
-        let view = unsafe { MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, 0) };
+        let view = unsafe { MapViewOfFile(mapping, FILE_MAP_COPY, 0, 0, 0) };
         if view.Value.is_null() {
             let e = io::Error::last_os_error();
             unsafe { CloseHandle(mapping) };
@@ -96,9 +109,16 @@ impl MappedFile {
         })
     }
 
+    /// Part `i`, spare room included.
     pub fn part(&self, i: usize) -> &[u8] {
         let (off, len) = self.parts[i];
         unsafe { std::slice::from_raw_parts(self.view.Value.cast::<u8>().add(off), len) }
+    }
+
+    /// Part `i` for writing. Only the pages written to become private memory.
+    pub fn part_mut(&mut self, i: usize) -> &mut [u8] {
+        let (off, len) = self.parts[i];
+        unsafe { std::slice::from_raw_parts_mut(self.view.Value.cast::<u8>().add(off), len) }
     }
 }
 

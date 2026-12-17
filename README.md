@@ -84,7 +84,7 @@ Everything Disky does can be tuned, in eleven sections with a search box that fi
 - **Duplicates:** minimum size, which copy "Select extra copies" keeps (oldest, newest, shortest or longest path), files read at once, sets listed.
 - **Junk Sweeper:** turn each rule set on or off, tick recommended, everything or nothing after a scan, skip recently changed files, hide items, and **write your own rules** in Winapp2's `folder|files|flags` form.
 - **History:** record or not, scans kept, folder depth and minimum size recorded, chart length, smallest change listed, and clearing it per drive or entirely.
-- **Appearance:** size units (Windows KB, IEC KiB, or SI kB like drive makers use) and interface size.
+- **Appearance:** light or dark theme (or follow Windows), size units (Windows KB, IEC KiB, or SI kB like drive makers use) and interface size.
 - **Advanced & tools:** open or reload the settings file, save a copy to the desktop, open Disky's data and scan folders, free unused memory, restart, reset everything, and live diagnostics (memory, scan data, threads).
 
 ### Room for the map
@@ -95,6 +95,12 @@ Everything Disky does can be tuned, in eleven sections with a search box that fi
 ### Drives
 - Every fixed and removable drive is listed with its used and free space.
 - NTFS drives use the fast file table scan. exFAT, FAT32 and ReFS drives are scanned with a parallel folder walk on every CPU core.
+
+### Live updates
+After scanning an NTFS drive, Disky follows its **change journal**, the log NTFS keeps of every file created, changed, renamed or deleted. Every two seconds it applies what changed to the scan: the map, folder sizes and free space stay current without rescanning, and the status bar shows a **Live** dot and how many changes came in. It costs almost nothing: the journal is read in one call, and only the bits of the scan that changed take memory. Turn it off in Settings › Scanning.
+
+### Dark theme
+Light, dark, or the same as Windows (Settings › Appearance), including the title bar.
 
 ## Keyboard shortcuts
 
@@ -143,6 +149,7 @@ Tests and a command-line scan of the engine on its own:
 ```powershell
 cargo test -p disky-core
 cargo run --release -p disky-core --example scan -- C    # administrator terminal
+cargo run --release -p disky-core --example live -- C    # administrator terminal: watch live updates
 ```
 
 ### Making a release
@@ -253,8 +260,8 @@ in any browser. The app recreates it in Slint, with a few principles:
 - [x] **History**: what grew, and when
 - [x] **Recycle Bin**: see, restore or permanently delete what you've deleted
 - [x] **Settings**: every limit, default and safety option, with protected folders and your own junk rules
-- [ ] Dark theme
-- [ ] Live updates from the NTFS change journal, without rescanning
+- [x] Dark theme
+- [x] Live updates from the NTFS change journal, without rescanning
 
 ## FAQ
 

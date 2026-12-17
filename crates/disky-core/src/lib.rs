@@ -19,6 +19,8 @@ pub mod mft;
 #[cfg(windows)]
 pub mod recycle;
 #[cfg(windows)]
+pub mod usn;
+#[cfg(windows)]
 pub mod volumes;
 
 pub use tree::{NONE, ROOT, Tree};

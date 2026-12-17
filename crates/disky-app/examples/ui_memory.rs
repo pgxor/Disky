@@ -1,6 +1,6 @@
 //! Opens the Disky window with sample content, then closes itself. Used to
 //! measure the UI's own memory and to check the layout.
-//! Arguments: `collapsed`, `nocards`, `full` set the layout toggles.
+//! Arguments: `collapsed`, `nocards`, `full` set the layout toggles; `dark` the dark theme.
 //! Examples don't get the administrator manifest, so this runs unelevated.
 //! `shot=<file.bmp>` draws one frame off screen into a 1600x1000 bitmap and
 //! exits, which works even when the desktop is locked.
@@ -8,6 +8,9 @@
 use slint::{Color, ModelRc, VecModel};
 
 slint::include_modules!();
+
+#[path = "../src/window.rs"]
+mod window;
 
 fn main() -> Result<(), slint::PlatformError> {
     let args: Vec<String> = std::env::args().collect();
@@ -30,6 +33,23 @@ fn main() -> Result<(), slint::PlatformError> {
     ui.set_sidebar_collapsed(has("collapsed"));
     ui.set_cards_hidden(has("nocards"));
     ui.set_map_full(has("full"));
+    ui.set_dark(has("dark"));
+    if has("place") {
+        // Checks the window placement used by the app (window.rs).
+        let t = std::rc::Rc::new(slint::Timer::default());
+        let me = std::rc::Rc::downgrade(&t);
+        let tries = std::cell::Cell::new(0u32);
+        t.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(15), move || {
+            tries.set(tries.get() + 1);
+            if window::fit_and_center() {
+                println!("placed after {} tries", tries.get());
+                if let Some(t) = me.upgrade() {
+                    t.stop();
+                }
+            }
+        });
+        std::mem::forget(t);
+    }
     if has("files") || has("confirm") {
         // The Forgotten Files page with sample rows.
         let c = |v: u32| Color::from_rgb_u8((v >> 16) as u8, (v >> 8) as u8, v as u8);

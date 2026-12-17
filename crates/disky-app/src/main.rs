@@ -7,10 +7,13 @@ mod dupes_page;
 mod files;
 mod history_page;
 mod junk_page;
+mod live;
 mod recycle_page;
 mod settings;
 mod settings_page;
+mod theme;
 mod trash;
+mod window;
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -73,6 +76,8 @@ struct App {
     bin: Vec<disky_core::recycle::Item>,
     bin_action: recycle_page::Action,
     junk: junk_page::Junk,
+    /// Following the change journal after a scan.
+    live: live::Live,
     /// Every setting (see settings.rs).
     cfg: settings::Settings,
     settings: settings_page::Page,
@@ -117,6 +122,7 @@ impl App {
             bin: Vec::new(),
             bin_action: recycle_page::Action::None,
             junk: junk_page::Junk::default(),
+            live: live::Live::default(),
             cfg: settings::Settings::default(),
             settings: settings_page::Page::default(),
         }
@@ -153,6 +159,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let cfg = settings::load();
     settings::before_window(&cfg);
     let ui = AppWindow::new()?;
+    let theme = cfg.theme;
 
     let system_drive = std::env::var("SystemDrive")
         .ok()
@@ -223,6 +230,42 @@ fn main() -> Result<(), slint::PlatformError> {
                     refresh_tiles(&ui, a);
                 }
             });
+        });
+    }
+
+    // Colours: set before the first frame, then the title bar once the
+    // window exists. "Like Windows" is checked again every few seconds.
+    ui.set_dark(theme::is_dark(theme));
+    ui.show()?;
+    // The native window may only appear once the event loop runs: place it
+    // and colour its title bar as soon as it exists, then stop.
+    let place_timer = std::rc::Rc::new(Timer::default());
+    {
+        let ui_weak = ui.as_weak();
+        let me = std::rc::Rc::downgrade(&place_timer);
+        let tries = std::cell::Cell::new(0u32);
+        place_timer.start(TimerMode::Repeated, Duration::from_millis(15), move || {
+            tries.set(tries.get() + 1);
+            // Give up after about 3 s.
+            if window::fit_and_center() || tries.get() > 200 {
+                if let Some(ui) = ui_weak.upgrade() {
+                    theme::title_bar(ui.get_dark());
+                }
+                if let Some(t) = me.upgrade() {
+                    t.stop();
+                }
+            }
+        });
+    }
+    // "Like Windows" follows Windows' app mode.
+    let theme_timer = Timer::default();
+    {
+        let ui_weak = ui.as_weak();
+        theme_timer.start(TimerMode::Repeated, Duration::from_secs(3), move || {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            if with_app(|a| a.cfg.theme) == 2 {
+                theme::apply(&ui, 2);
+            }
         });
     }
 
@@ -428,6 +471,7 @@ pub(crate) fn start_scan(ui: &AppWindow) {
             return None;
         }
         a.scanning = true;
+        live::stop(ui, a);
         a.tree = None;
         a.view = ROOT;
         a.selected = NONE;
@@ -437,11 +481,16 @@ pub(crate) fn start_scan(ui: &AppWindow) {
             let d = a.cfg.spill_dir.trim();
             (!d.is_empty()).then(|| std::path::PathBuf::from(d))
         });
-        Some((a.volumes[a.vol].clone(), a.cfg.scan_method == 1, spill))
+        Some((
+            a.volumes[a.vol].clone(),
+            a.cfg.scan_method == 1,
+            spill,
+            a.cfg.live_updates,
+        ))
     }) else {
         return;
     };
-    let (vol, always_walk, spill) = vol;
+    let (vol, always_walk, spill, follow) = vol;
 
     let ntfs = vol.fs.eq_ignore_ascii_case("NTFS") && !always_walk;
     ui.set_scanning(true);
@@ -472,6 +521,13 @@ pub(crate) fn start_scan(ui: &AppWindow) {
 
         let root_name = format!("{}:", vol.letter);
         let mut note = String::new();
+        // Note the journal's position before reading the file table, so
+        // nothing that changes during the scan is missed.
+        let mut journal = if ntfs && follow {
+            disky_core::usn::Journal::open(vol.letter).ok()
+        } else {
+            None
+        };
         let (tree, method) = if ntfs {
             match mft::scan(vol.letter, &progress) {
                 Ok(t) => (t, "NTFS file table"),
@@ -513,10 +569,16 @@ pub(crate) fn start_scan(ui: &AppWindow) {
             let _ = tree.spill_to_disk();
         }
         let secs = started.elapsed().as_secs_f64();
+        if !tree.has_records() {
+            journal = None;
+        }
 
         let _ = ui_weak.upgrade_in_event_loop(move |ui| {
             with_app(|a| {
                 a.scanning = false;
+                if let Some(j) = journal {
+                    live::start(&ui, a, j);
+                }
                 a.tree = Some(tree);
                 a.scan_secs = secs;
                 a.method = method;
@@ -1072,16 +1134,29 @@ fn refresh_legend(ui: &AppWindow, a: &App) {
     ui.set_legend(model(items));
 }
 
-fn refresh_status(ui: &AppWindow, a: &App) {
+pub(crate) fn refresh_status(ui: &AppWindow, a: &App) {
     let Some(t) = &a.tree else {
         ui.set_status_left("Scanning…".into());
         ui.set_status_right(SharedString::new());
         ui.set_has_selection(false);
         return;
     };
+    let live = if a.live.running() {
+        format!(
+            " · {} {} since the scan",
+            units::count(a.live.changes),
+            if a.live.changes == 1 {
+                "change"
+            } else {
+                "changes"
+            }
+        )
+    } else {
+        String::new()
+    };
     ui.set_status_left(
         format!(
-            "Scanned {} in {:.1} s with the {} · file data: {} {}",
+            "Scanned {} in {:.1} s with the {} · file data: {} {}{live}",
             units::size(t.node(ROOT).size),
             a.scan_secs,
             a.method,

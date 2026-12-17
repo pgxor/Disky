@@ -191,10 +191,12 @@ pub fn analyze(
     if view >= len {
         return out;
     }
-    let mut slot = vec![OUTSIDE; (len - view) as usize];
+    // After live moves, children can come before parents: index from 0.
+    let base = if t.is_ordered() { view } else { 0 };
+    let mut slot = vec![OUTSIDE; (len - base) as usize];
     for (k, &n) in targets.iter().enumerate() {
-        if n >= view && n < len {
-            slot[(n - view) as usize] = k as u32 | MARK;
+        if n >= base && n < len {
+            slot[(n - base) as usize] = k as u32 | MARK;
         }
     }
     let resolve = |s: u32, inherited: u32| {
@@ -204,7 +206,8 @@ pub fn analyze(
             inherited
         }
     };
-    slot[0] = resolve(slot[0], NO_TARGET);
+    let v = (view - base) as usize;
+    slot[v] = resolve(slot[v], NO_TARGET);
 
     let mut heap: BinaryHeap<Reverse<(u64, u32)>> =
         BinaryHeap::with_capacity(max_top.min(1 << 16) + 1);
@@ -231,25 +234,24 @@ pub fn analyze(
     };
 
     if !nodes[view as usize].is_dir() {
-        visit(view, slot[0], &mut out);
+        visit(view, slot[v], &mut out);
     }
-    for (i, n) in nodes.iter().enumerate().skip(view as usize + 1) {
+    t.below(view, |i, n| {
         let p = n.parent;
-        if p < view || p == crate::NONE {
-            continue;
+        if p < base || p == crate::NONE {
+            return;
         }
-        let ps = slot[(p - view) as usize];
+        let ps = slot[(p - base) as usize];
         if ps == OUTSIDE {
-            continue;
+            return;
         }
-        let i = i as u32;
         if n.is_dir() {
-            let own = &mut slot[(i - view) as usize];
+            let own = &mut slot[(i - base) as usize];
             *own = resolve(*own, ps);
         } else {
             visit(i, ps, &mut out);
         }
-    }
+    });
 
     let mut top: Vec<(u64, u32)> = heap.into_iter().map(|Reverse(x)| x).collect();
     top.sort_unstable_by(|a, b| b.cmp(a));
@@ -285,35 +287,36 @@ pub fn find_files(
     if view >= len {
         return out;
     }
-    let mut state = vec![OUTSIDE; (len - view) as usize];
+    let base = if t.is_ordered() { view } else { 0 };
+    let mut state = vec![OUTSIDE; (len - base) as usize];
     for &n in skip {
-        if n >= view && n < len {
-            state[(n - view) as usize] = SKIPPED;
+        if n >= base && n < len {
+            state[(n - base) as usize] = SKIPPED;
         }
     }
-    if state[0] == OUTSIDE {
-        state[0] = INSIDE;
+    let v = (view - base) as usize;
+    if state[v] == OUTSIDE {
+        state[v] = INSIDE;
     }
     let mut heap: BinaryHeap<Reverse<(u64, u32)>> =
         BinaryHeap::with_capacity(max_top.min(1 << 16) + 1);
-    for (i, n) in nodes.iter().enumerate().skip(view as usize + 1) {
+    t.below(view, |i, n| {
         let p = n.parent;
-        if p < view || p == crate::NONE {
-            continue;
+        if p < base || p == crate::NONE {
+            return;
         }
-        let i = i as u32;
-        let ps = state[(p - view) as usize];
-        let own = &mut state[(i - view) as usize];
+        let ps = state[(p - base) as usize];
+        let own = &mut state[(i - base) as usize];
         if ps != INSIDE {
             *own = if ps == SKIPPED { SKIPPED } else { OUTSIDE };
-            continue;
+            return;
         }
         if *own == SKIPPED {
-            continue;
+            return;
         }
         *own = INSIDE;
         if n.is_dir() || !keep(i, n) {
-            continue;
+            return;
         }
         out.files += 1;
         out.bytes += n.size;
@@ -323,7 +326,7 @@ pub fn find_files(
             heap.pop();
             heap.push(Reverse((n.size, i)));
         }
-    }
+    });
     let mut top: Vec<(u64, u32)> = heap.into_iter().map(|Reverse(x)| x).collect();
     top.sort_unstable_by(|a, b| b.cmp(a));
     out.top = top.into_iter().map(|x| x.1).collect();

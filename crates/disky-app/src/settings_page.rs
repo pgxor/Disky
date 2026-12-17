@@ -266,6 +266,15 @@ fn all_rows(a: &App) -> Vec<(i32, SettingRow)> {
     );
     add(
         1,
+        toggle(
+            "live_updates",
+            "Follow changes live",
+            "After scanning an NTFS drive, read its change journal every two seconds, so the map, sizes and free space stay current without rescanning. Starts with the next scan.",
+            s.live_updates,
+        ),
+    );
+    add(
+        1,
         text(
             "spill_dir",
             "Folder for scan data",
@@ -700,6 +709,16 @@ fn all_rows(a: &App) -> Vec<(i32, SettingRow)> {
     add(
         8,
         choice(
+            "theme",
+            "Theme",
+            "Light, dark, or the same as Windows' app mode (changes with it).",
+            &opts(&["Light", "Dark", "Like Windows"]),
+            s.theme,
+        ),
+    );
+    add(
+        8,
+        choice(
             "size_units",
             "Size units",
             "Windows Explorer's style counts 1 KB as 1,024 bytes. IEC writes that as KiB. SI counts 1 kB as 1,000 bytes, as drive makers do, so a \"1 TB\" drive reads 1 TB.",
@@ -983,6 +1002,16 @@ fn apply(ui: &AppWindow, a: &mut App, key: &str) {
         | "protected" => crate::junk_page::invalidate(a),
         "junk_hidden" => {}
         "bin_badge" => crate::recycle_page::badge(ui, a),
+        "theme" => crate::theme::apply(ui, a.cfg.theme),
+        "live_updates" => {
+            if !a.cfg.live_updates {
+                crate::live::stop(ui, a);
+                crate::refresh_status(ui, a);
+            } else if !a.live.running() && a.tree.is_some() {
+                a.files_note =
+                    "Disky will follow changes from the next scan. Rescan to start now.".into();
+            }
+        }
         "remember_layout" => {
             a.cfg.sidebar_collapsed = ui.get_sidebar_collapsed();
             a.cfg.cards_hidden = ui.get_cards_hidden();
@@ -1083,6 +1112,8 @@ fn run_action(ui: &AppWindow, a: &mut App, key: &str) -> bool {
                 "dup_min",
                 "bin_badge",
                 "protected",
+                "theme",
+                "live_updates",
             ] {
                 apply(ui, a, k);
             }
@@ -1200,6 +1231,8 @@ pub fn confirmed(ui: &AppWindow) {
                     "dup_min",
                     "bin_badge",
                     "protected",
+                    "theme",
+                    "live_updates",
                 ] {
                     apply(ui, a, k);
                 }

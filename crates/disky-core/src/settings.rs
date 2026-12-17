@@ -29,6 +29,8 @@ pub struct Settings {
     pub spill_dir: String,
     /// Worker threads for scanning and sweeping; 0 means one per CPU.
     pub threads: i32,
+    /// Follow NTFS drives' change journals after a scan.
+    pub live_updates: bool,
 
     // Disk Map
     pub map_mode: i32,
@@ -87,6 +89,8 @@ pub struct Settings {
     pub size_units: i32,
     /// Interface size in percent of Windows' own scaling.
     pub ui_scale: i32,
+    /// 0 light, 1 dark, 2 like Windows' app mode.
+    pub theme: i32,
 }
 
 impl Default for Settings {
@@ -103,6 +107,7 @@ impl Default for Settings {
             spill: true,
             spill_dir: String::new(),
             threads: 0,
+            live_updates: true,
             map_mode: 0,
             map_depth: 3,
             max_tiles: 1500,
@@ -141,6 +146,7 @@ impl Default for Settings {
             bin_badge: true,
             size_units: 0,
             ui_scale: 100,
+            theme: 2,
         }
     }
 }
@@ -197,6 +203,7 @@ impl Settings {
             "junk_autoscan" => &mut self.junk_autoscan,
             "hist_record" => &mut self.hist_record,
             "bin_badge" => &mut self.bin_badge,
+            "live_updates" => &mut self.live_updates,
             _ => return None,
         })
     }
@@ -233,6 +240,7 @@ impl Settings {
             "hist_min_change_mb" => &mut self.hist_min_change_mb,
             "size_units" => &mut self.size_units,
             "ui_scale" => &mut self.ui_scale,
+            "theme" => &mut self.theme,
             _ => return None,
         })
     }
@@ -270,6 +278,7 @@ impl Settings {
         self.dup_keep = self.dup_keep.clamp(0, 3);
         self.junk_select = self.junk_select.clamp(0, 2);
         self.size_units = self.size_units.clamp(0, 2);
+        self.theme = self.theme.clamp(0, 2);
         for key in [
             "threads",
             "map_depth",
@@ -368,7 +377,7 @@ impl Settings {
 }
 
 const STRINGS: [&str; 3] = ["start_drive", "last_drive", "spill_dir"];
-const FLAGS: [&str; 14] = [
+const FLAGS: [&str; 15] = [
     "scan_on_start",
     "remember_layout",
     "sidebar_collapsed",
@@ -383,8 +392,9 @@ const FLAGS: [&str; 14] = [
     "junk_autoscan",
     "hist_record",
     "bin_badge",
+    "live_updates",
 ];
-const INTS: [&str; 29] = [
+const INTS: [&str; 30] = [
     "start_page",
     "scan_method",
     "threads",
@@ -414,6 +424,7 @@ const INTS: [&str; 29] = [
     "hist_min_change_mb",
     "size_units",
     "ui_scale",
+    "theme",
 ];
 const LISTS: [&str; 3] = ["protected", "junk_custom", "junk_hidden"];
 
