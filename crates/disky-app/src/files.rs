@@ -74,7 +74,7 @@ pub fn system_items(t: &Tree) -> Vec<u32> {
 }
 
 /// The top-level item a node sits under.
-fn top_level(t: &Tree, mut n: u32) -> u32 {
+pub(crate) fn top_level(t: &Tree, mut n: u32) -> u32 {
     loop {
         let p = t.node(n).parent;
         if p == ROOT || p == NONE {
@@ -370,6 +370,10 @@ pub fn wire(ui: &AppWindow) {
         let ui = w.unwrap();
         ui.set_confirm_open(false);
         let page = with_app(|a| a.page);
+        if page == 0 {
+            crate::map_page::confirmed(&ui);
+            return;
+        }
         if page == crate::recycle_page::PAGE {
             crate::recycle_page::confirmed(&ui);
             return;
@@ -432,17 +436,23 @@ fn finish_delete(ui: &AppWindow, a: &mut App, ids: &[u32], gone: &[bool]) {
     let mut freed = 0;
     let mut moved = 0u64;
     let mut gone_before = 0u64;
-    if let Some(t) = &a.tree {
+    if let Some(t) = &mut a.tree {
         for (&id, &g) in ids.iter().zip(gone) {
+            if !t.is_alive(id) {
+                continue;
+            }
             if g {
                 freed += t.node(id).size;
                 moved += 1;
-                a.removed.insert(id);
             } else if !std::path::Path::new(&with_volume_root(t.path(id))).exists() {
                 // Already deleted by something else since the scan.
                 gone_before += 1;
-                a.removed.insert(id);
+            } else {
+                continue;
             }
+            // Off the map and out of every total at once.
+            t.remove_node(id);
+            a.removed.insert(id);
         }
     }
     let failed = ids.len() as u64 - moved - gone_before;
@@ -478,13 +488,22 @@ fn finish_delete(ui: &AppWindow, a: &mut App, ids: &[u32], gone: &[bool]) {
             units::count(gone_before)
         );
     }
-    if moved > 0 {
-        note += " The Disk Map updates on the next rescan.";
-    }
     a.files_note = note.clone();
     a.banner = note;
 
-    // Free space has changed.
+    crate::map_page::heal(a);
+    refresh_free_space(ui, a);
+    crate::recycle_page::badge(ui, a);
+    crate::refresh_view(ui, a);
+    if a.page == crate::dupes_page::PAGE {
+        crate::dupes_page::push(ui, a);
+    } else {
+        refresh(ui, a);
+    }
+}
+
+/// Reads the drives' free space again after deleting, and shows it.
+pub fn refresh_free_space(ui: &AppWindow, a: &mut App) {
     let letter = a.volumes.get(a.vol).map(|v| v.letter);
     a.volumes = volumes::list();
     a.vol = a
@@ -494,12 +513,6 @@ fn finish_delete(ui: &AppWindow, a: &mut App, ids: &[u32], gone: &[bool]) {
         .unwrap_or(0);
     crate::refresh_volumes(ui, a);
     crate::refresh_header(ui, a);
-    crate::recycle_page::badge(ui, a);
-    if a.page == crate::dupes_page::PAGE {
-        crate::dupes_page::push(ui, a);
-    } else {
-        refresh(ui, a);
-    }
 }
 
 /// Opens File Explorer with `path` selected.

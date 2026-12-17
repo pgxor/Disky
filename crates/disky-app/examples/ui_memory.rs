@@ -39,15 +39,19 @@ fn main() -> Result<(), slint::PlatformError> {
         let t = std::rc::Rc::new(slint::Timer::default());
         let me = std::rc::Rc::downgrade(&t);
         let tries = std::cell::Cell::new(0u32);
-        t.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(15), move || {
-            tries.set(tries.get() + 1);
-            if window::fit_and_center() {
-                println!("placed after {} tries", tries.get());
-                if let Some(t) = me.upgrade() {
-                    t.stop();
+        t.start(
+            slint::TimerMode::Repeated,
+            std::time::Duration::from_millis(15),
+            move || {
+                tries.set(tries.get() + 1);
+                if window::fit_and_center() {
+                    println!("placed after {} tries", tries.get());
+                    if let Some(t) = me.upgrade() {
+                        t.stop();
+                    }
                 }
-            }
-        });
+            },
+        );
         std::mem::forget(t);
     }
     if has("files") || has("confirm") {
@@ -723,26 +727,106 @@ fn main() -> Result<(), slint::PlatformError> {
     ui.set_status_left("Sample layout".into());
 
     // A few sample rows and tiles laid out like a real map.
-    let rows: Vec<RowItem> = [
-        ("Windows", "39.4 GB", 0.36, 0x6A4BEF),
-        ("Users", "21.2 GB", 0.19, 0x0F766E),
-        ("Program Files (x86)", "16.5 GB", 0.15, 0x2563EB),
-    ]
-    .iter()
-    .map(|(n, s, f, col)| RowItem {
+    let mut rows: Vec<RowItem> = vec![RowItem {
         node: 0,
-        name: (*n).into(),
-        size: (*s).into(),
-        share: *f,
-        share_text: format!("{:.1}%", f * 100.0).into(),
-        files: "402 K".into(),
-        dot: c(*col),
+        name: "Back up to Local Disk (C:)".into(),
+        size: "".into(),
+        share: 0.0,
+        share_text: "".into(),
+        files: "".into(),
+        dot: c(0x475569),
         dir: true,
         selected: false,
-    })
-    .collect();
+        focus: false,
+        openable: true,
+        up: true,
+    }];
+    rows.extend(
+        [
+            ("Alex", "14.1 GB", 0.66, 0x6A4BEF, true),
+            ("Public", "4.2 GB", 0.2, 0x0F766E, true),
+            ("Default", "2.9 GB", 0.13, 0x2563EB, true),
+            ("desktop.ini", "4 KB", 0.0, 0x475569, false),
+        ]
+        .iter()
+        .enumerate()
+        .map(|(i, (n, s, f, col, dir))| RowItem {
+            node: 0,
+            name: (*n).into(),
+            size: (*s).into(),
+            share: *f,
+            share_text: format!("{:.1}%", f * 100.0).into(),
+            files: if *dir { "402 K" } else { "" }.into(),
+            dot: c(*col),
+            dir: *dir,
+            selected: i < 2 && has("menu"),
+            focus: i == 1 && has("menu"),
+            openable: *dir,
+            up: false,
+        }),
+    );
+    ui.set_can_go_back(true);
+    ui.set_can_go_up(true);
+    ui.set_table_footer("3 folders · 1 file · 21.2 GB".into());
+    if has("menu") {
+        ui.set_marked_count(2);
+        ui.set_marked_text("2 selected · 18.3 GB".into());
+        let e = |id: &str, text: &str, hint: &str, icon: &str| MenuEntry {
+            id: id.into(),
+            text: text.into(),
+            hint: hint.into(),
+            icon: icon.into(),
+            enabled: true,
+            danger: false,
+            separator: false,
+        };
+        let sep = MenuEntry {
+            separator: true,
+            ..e("", "", "", "")
+        };
+        let mut perm = e(
+            "delete-perm",
+            "Delete 2 items permanently…",
+            "Shift+Del",
+            "trash",
+        );
+        perm.danger = true;
+        let mut locked = e("", "1 protected item is left alone", "", "lock");
+        locked.enabled = false;
+        ui.set_menu_title("2 items · 18.3 GB".into());
+        ui.set_menu_items(ModelRc::new(VecModel::from(vec![
+            e("copy", "Copy 2 paths", "Ctrl+C", "copy"),
+            e("clear", "Clear the selection", "Esc", "close"),
+            sep.clone(),
+            e("delete", "Move 2 items to the Recycle Bin…", "Del", "trash"),
+            perm,
+            locked,
+        ])));
+        if has("menu1") {
+            ui.set_menu_title("Alex · 14.1 GB".into());
+            let mut perm = e("delete-perm", "Delete permanently…", "Shift+Del", "trash");
+            perm.danger = true;
+            ui.set_menu_items(ModelRc::new(VecModel::from(vec![
+                e("open", "Open", "Enter", "folder"),
+                e("explore", "Open in File Explorer", "", "open"),
+                e("reveal", "Show in File Explorer", "", "folder"),
+                sep.clone(),
+                e("copy", "Copy path", "Ctrl+C", "copy"),
+                e("copy-name", "Copy name", "", "copy"),
+                e("props", "Properties", "Alt+Enter", "info"),
+                e("protect", "Protect this folder", "", "shield"),
+                sep,
+                e("delete", "Move to the Recycle Bin…", "Del", "trash"),
+                perm,
+            ])));
+        }
+        ui.set_menu_x(200.0);
+        ui.set_menu_y(330.0);
+        ui.set_menu_open(true);
+    }
     ui.set_rows(ModelRc::new(VecModel::from(rows)));
 
+    let menu_shot = has("menu");
     let w = ui.as_weak();
     // Fill the map area once its size is known.
     slint::Timer::single_shot(std::time::Duration::from_millis(400), {
@@ -776,7 +860,7 @@ fn main() -> Result<(), slint::PlatformError> {
                         header: false,
                         show_label: true,
                         show_sub: true,
-                        selected: i == 0,
+                        selected: i == 0 && !menu_shot,
                         other: false,
                     }
                 })

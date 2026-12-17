@@ -420,6 +420,21 @@ impl Tree {
         i != ROOT && self.node(i).parent == NONE
     }
 
+    /// Whether node `i` is still in the tree: neither it nor a folder above
+    /// it was removed.
+    pub fn is_alive(&self, mut i: u32) -> bool {
+        if i as usize >= self.len() {
+            return false;
+        }
+        while i != ROOT {
+            i = self.node(i).parent;
+            if i == NONE {
+                return false;
+            }
+        }
+        true
+    }
+
     fn record_slot(&self, rec: u64) -> u32 {
         let table: &[u32] = match &self.store {
             Store::Owned { records, .. } => records,
@@ -437,7 +452,7 @@ impl Tree {
     /// The live node of MFT record `rec`.
     pub fn record_node(&self, rec: u64) -> Option<u32> {
         let n = self.record_slot(rec);
-        (n != NONE && (n as usize) < self.len() && !self.is_gone(n)).then_some(n)
+        (n != NONE && self.is_alive(n)).then_some(n)
     }
 
     fn set_record(&mut self, rec: u64, node: u32) {
@@ -549,10 +564,29 @@ impl Tree {
         let Some(i) = self.record_node(rec) else {
             return false;
         };
-        if i == ROOT {
+        if !self.remove_node(i) {
+            return false;
+        }
+        self.set_record(rec, NONE);
+        true
+    }
+
+    /// Takes node `i` and everything inside it out of the tree, after
+    /// Disky deleted it, from any scan. Sizes and counts above it go down.
+    /// Returns whether it was in the tree.
+    pub fn remove_node(&mut self, i: u32) -> bool {
+        if i == ROOT || !self.is_alive(i) {
             return false;
         }
         let n = *self.node(i);
+        let mut dirs = 0u64;
+        if n.is_dir() {
+            let mut stack = vec![i];
+            while let Some(d) = stack.pop() {
+                dirs += 1;
+                stack.extend(self.children(d).filter(|&c| self.node(c).is_dir()));
+            }
+        }
         self.adjust(
             n.parent,
             -(n.size as i64),
@@ -562,11 +596,8 @@ impl Tree {
         );
         self.unlink(i);
         self.nodes_mut()[i as usize].parent = NONE;
-        self.set_record(rec, NONE);
         self.total_files = self.total_files.saturating_sub(n.files as u64);
-        if n.is_dir() {
-            self.total_dirs = self.total_dirs.saturating_sub(1);
-        }
+        self.total_dirs = self.total_dirs.saturating_sub(dirs);
         true
     }
 
@@ -775,6 +806,46 @@ mod tests {
     #[test]
     fn live_changes_on_disk() {
         live_changes(true);
+    }
+
+    fn removes_a_folder(spill: bool) {
+        let mut t = Tree::new("C:");
+        let users = t.add(ROOT, "Users", true, 0, 0, 10);
+        let sub = t.add(users, "Sub", true, 0, 0, 10);
+        t.add(sub, "deep.bin", false, 300, 300, 10);
+        t.add(users, "a.bin", false, 4096, 4000, 50);
+        t.add(ROOT, "keep.bin", false, 100, 100, 5);
+        t.finish();
+        if spill {
+            t.spill_to_disk().unwrap();
+        }
+        assert_eq!(t.total_dirs, 2);
+        // Removing a file adjusts every folder above it.
+        let deep = t.children(sub).next().unwrap();
+        assert!(t.remove_node(deep));
+        assert_eq!(t.node(sub).size, 0);
+        assert_eq!(t.node(users).files, 1);
+        assert!(!t.remove_node(deep));
+        // Removing a folder takes everything inside with it.
+        assert!(t.remove_node(users));
+        assert_eq!(t.node(ROOT).size, 100);
+        assert_eq!(t.node(ROOT).files, 1);
+        assert_eq!((t.total_files, t.total_dirs), (1, 0));
+        assert!(!t.is_alive(sub) && !t.is_alive(users) && t.is_alive(ROOT));
+        assert!(!t.remove_node(sub));
+        assert!(!t.remove_node(ROOT));
+        assert_eq!(t.children(ROOT).count(), 1);
+    }
+
+    #[test]
+    fn removes_a_folder_in_memory() {
+        removes_a_folder(false);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn removes_a_folder_on_disk() {
+        removes_a_folder(true);
     }
 
     #[cfg(windows)]

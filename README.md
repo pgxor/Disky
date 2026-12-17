@@ -43,6 +43,9 @@ memory than a browser tab.
   - **Click any group to filter**: the list shows only those files, and every tile without them fades away, so you can see where they live. Double-click a file to jump to its folder.
 - **Small items stay readable.** Thousands of tiny files are merged into one grey "N small items" tile instead of becoming an unreadable mosaic.
 - **Show in Explorer** opens the selected file or folder in File Explorer.
+- **Browse in the table like in File Explorer.** Double-click a folder to open it, use the ".." row, Back and Forward (buttons, <kbd>Alt</kbd>+arrows or the mouse's side buttons) or Up. Click a column title to sort by name, size or file count.
+- **Right-click anything**, a row or a tile on the map: Open, Open in File Explorer, Show in File Explorer, Copy path or name, Properties, Protect this folder, Move to the Recycle Bin or Delete permanently.
+- **Select several items** with <kbd>Ctrl</kbd>+click, <kbd>Shift</kbd>+click, <kbd>Shift</kbd>+arrows or <kbd>Ctrl</kbd>+<kbd>A</kbd>, then delete them together. Folders can be deleted with everything in them; the drive root, Windows and program folders, user profile folders and your protected folders are always refused. The map and all totals update right away, without a rescan.
 
 ### Largest Files and Forgotten Files
 - **Largest Files** lists the 1,000 biggest files on the drive.
@@ -106,11 +109,20 @@ Light, dark, or the same as Windows (Settings › Appearance), including the tit
 
 | Key | Action |
 |---|---|
-| <kbd>Backspace</kbd> | Go up one folder |
+| <kbd>Backspace</kbd> or <kbd>Alt</kbd>+<kbd>↑</kbd> | Go up one folder |
+| <kbd>Alt</kbd>+<kbd>←</kbd> / <kbd>Alt</kbd>+<kbd>→</kbd> | Back / Forward |
+| <kbd>↑</kbd> <kbd>↓</kbd> <kbd>Home</kbd> <kbd>End</kbd> <kbd>Page Up</kbd> <kbd>Page Down</kbd> | Move through the table (add <kbd>Shift</kbd> to select a range) |
+| <kbd>Enter</kbd> | Open the folder or file |
+| <kbd>Alt</kbd>+<kbd>Enter</kbd> | Properties |
+| <kbd>Delete</kbd> / <kbd>Shift</kbd>+<kbd>Delete</kbd> | Move to the Recycle Bin / delete permanently (asks first) |
+| <kbd>Ctrl</kbd>+<kbd>A</kbd> / <kbd>Ctrl</kbd>+<kbd>C</kbd> | Select all rows / copy their paths |
+| <kbd>Ctrl</kbd>+<kbd>F</kbd> | Search |
+| <kbd>Menu</kbd> or <kbd>Shift</kbd>+<kbd>F10</kbd> | Open the right-click menu |
 | <kbd>F</kbd> or <kbd>F11</kbd> | Toggle full map mode |
-| <kbd>Esc</kbd> | Leave full map mode |
-| Click | Zoom into a folder, or select a file |
-| Double-click a table row | Open that folder |
+| <kbd>Esc</kbd> | Close a menu, clear the selection, or leave full map mode |
+| Click | Zoom into a folder, or select a file (<kbd>Ctrl</kbd>+click adds to the selection) |
+| Double-click a table row | Open that folder or file |
+| Right-click | Options for that item |
 
 ## Download
 

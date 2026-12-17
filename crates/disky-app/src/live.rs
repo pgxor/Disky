@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use disky_core::usn::{Change, Journal};
-use disky_core::{NONE, ROOT, volumes};
+use disky_core::volumes;
 use slint::ComponentHandle;
 
 use crate::{App, AppWindow, with_app};
@@ -126,19 +126,9 @@ fn apply(ui: &AppWindow, flag: &AtomicBool, changes: Vec<Change>) {
         a.live.changes += changed;
 
         // Anything shown may have been deleted.
+        crate::map_page::heal(a);
         let t = a.tree.as_ref().unwrap();
-        if t.is_gone(a.view) || t.ancestors(a.view).first() != Some(&ROOT) {
-            a.view = ROOT;
-        }
-        if a.selected != NONE
-            && (t.is_gone(a.selected) || t.ancestors(a.selected).first() != Some(&ROOT))
-        {
-            a.selected = NONE;
-        }
-        if let Some(h) = &mut a.hits {
-            h.retain(|&n| !t.is_gone(n));
-        }
-        let stale_files = a.files.iter().any(|&n| t.is_gone(n));
+        let stale_files = a.files.iter().any(|&n| !t.is_alive(n));
 
         // Free space changed too.
         let letter = a.volumes.get(a.vol).map(|v| v.letter);

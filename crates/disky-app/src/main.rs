@@ -8,9 +8,11 @@ mod files;
 mod history_page;
 mod junk_page;
 mod live;
+mod map_page;
 mod recycle_page;
 mod settings;
 mod settings_page;
+mod shell;
 mod theme;
 mod trash;
 mod window;
@@ -78,6 +80,8 @@ struct App {
     junk: junk_page::Junk,
     /// Following the change journal after a scan.
     live: live::Live,
+    /// Back and forward, the selection and the table's order on the Disk Map.
+    nav: map_page::Nav,
     /// Every setting (see settings.rs).
     cfg: settings::Settings,
     settings: settings_page::Page,
@@ -123,6 +127,7 @@ impl App {
             bin_action: recycle_page::Action::None,
             junk: junk_page::Junk::default(),
             live: live::Live::default(),
+            nav: map_page::Nav::default(),
             cfg: settings::Settings::default(),
             settings: settings_page::Page::default(),
         }
@@ -311,15 +316,19 @@ fn wire_callbacks(ui: &AppWindow) {
     let w = ui.as_weak();
     ui.on_go_up(move || {
         let ui = w.unwrap();
-        with_app(|a| {
-            let Some(t) = &a.tree else { return };
-            let parent = t.node(a.view).parent;
-            if parent != NONE {
-                a.selected = a.view;
-                a.view = parent;
-                refresh_view(&ui, a);
-            }
-        });
+        with_app(|a| map_page::go_up(&ui, a));
+    });
+
+    let w = ui.as_weak();
+    ui.on_go_back(move || {
+        let ui = w.unwrap();
+        with_app(|a| map_page::step(&ui, a, false));
+    });
+
+    let w = ui.as_weak();
+    ui.on_go_forward(move || {
+        let ui = w.unwrap();
+        with_app(|a| map_page::step(&ui, a, true));
     });
 
     let w = ui.as_weak();
@@ -331,42 +340,65 @@ fn wire_callbacks(ui: &AppWindow) {
             let n = node as u32;
             let zoomable = t.node(n).is_dir() && t.node(n).first_child != NONE && n != a.view;
             if zoomable {
-                a.view = n;
-                a.selected = NONE;
-                refresh_view(&ui, a);
+                map_page::go(&ui, a, n);
             } else {
-                a.selected = n;
+                a.nav.note.clear();
+                map_page::select_one(a, n);
                 refresh_selection(&ui, a);
+                map_page::scroll_to_focus(&ui, a);
             }
         });
     });
 
     let w = ui.as_weak();
-    ui.on_row_clicked(move |node| {
+    ui.on_row_clicked(move |node, ctrl, shift| {
         let ui = w.unwrap();
-        with_app(|a| {
-            a.selected = node as u32;
-            refresh_selection(&ui, a);
-        });
+        with_app(|a| map_page::click(&ui, a, node as u32, ctrl, shift));
     });
 
     let w = ui.as_weak();
     ui.on_row_opened(move |node| {
         let ui = w.unwrap();
+        with_app(|a| map_page::opened(&ui, a, node as u32));
+    });
+
+    let w = ui.as_weak();
+    ui.on_row_menu(move |node, x, y| {
+        let ui = w.unwrap();
+        with_app(|a| map_page::open_menu(&ui, a, node as u32, x, y));
+    });
+
+    let w = ui.as_weak();
+    ui.on_menu_chosen(move |id| map_page::menu_chosen(&w.unwrap(), &id));
+
+    let w = ui.as_weak();
+    ui.on_sort_clicked(move |k| {
+        let ui = w.unwrap();
+        with_app(|a| map_page::sort_by(&ui, a, k));
+    });
+
+    let w = ui.as_weak();
+    ui.on_map_key(move |text, shift, ctrl, alt| {
+        let ui = w.unwrap();
+        // Delete with "Ask before deleting" off runs the delete itself, so
+        // keep this borrow short (see map_page::delete_key).
+        with_app(|a| map_page::key(&ui, a, &text, shift, ctrl, alt))
+    });
+
+    let w = ui.as_weak();
+    ui.on_map_delete(move |permanent| {
+        let ui = w.unwrap();
+        if with_app(|a| map_page::ask_delete(&ui, a, permanent)) {
+            map_page::confirmed(&ui);
+        }
+    });
+
+    let w = ui.as_weak();
+    ui.on_marked_clear(move || {
+        let ui = w.unwrap();
         with_app(|a| {
-            let Some(t) = &a.tree else { return };
-            let n = node as u32;
-            if t.node(n).is_dir() && t.node(n).first_child != NONE {
-                a.view = n;
-                a.selected = NONE;
-                refresh_view(&ui, a);
-            } else if !t.node(n).is_dir() && t.node(n).parent != a.view {
-                // A file from a list: show it in its own folder.
-                a.view = t.node(n).parent;
-                refresh_view(&ui, a);
-                a.selected = n;
-                refresh_selection(&ui, a);
-            }
+            map_page::clear_marks(a);
+            refresh_selection(&ui, a);
         });
     });
 
@@ -374,10 +406,8 @@ fn wire_callbacks(ui: &AppWindow) {
     ui.on_crumb_clicked(move |node| {
         let ui = w.unwrap();
         with_app(|a| {
-            if a.tree.is_some() && node >= 0 && node as u32 != a.view {
-                a.view = node as u32;
-                a.selected = NONE;
-                refresh_view(&ui, a);
+            if node >= 0 {
+                map_page::go(&ui, a, node as u32);
             }
         });
     });
@@ -388,6 +418,7 @@ fn wire_callbacks(ui: &AppWindow) {
         with_app(|a| {
             a.mode = m;
             a.bucket = -1;
+            map_page::clear_marks(a);
             refresh_list(a);
             refresh_buckets(&ui, a);
             refresh_rows(&ui, a);
@@ -402,7 +433,7 @@ fn wire_callbacks(ui: &AppWindow) {
         let ui = w.unwrap();
         with_app(|a| {
             a.bucket = if a.bucket == i { -1 } else { i };
-            a.selected = NONE;
+            map_page::clear_marks(a);
             refresh_list(a);
             refresh_buckets(&ui, a);
             refresh_rows(&ui, a);
@@ -436,7 +467,9 @@ fn wire_callbacks(ui: &AppWindow) {
                     return;
                 }
                 run_search(a);
-                refresh_rows(&ui, a);
+                map_page::clear_marks(a);
+                refresh_selection(&ui, a);
+                map_page::scroll_to_focus(&ui, a);
             });
         });
     });
@@ -475,6 +508,7 @@ pub(crate) fn start_scan(ui: &AppWindow) {
         a.tree = None;
         a.view = ROOT;
         a.selected = NONE;
+        map_page::reset(a);
         a.hits = None;
         a.banner.clear();
         let spill = a.cfg.spill.then(|| {
@@ -501,6 +535,7 @@ pub(crate) fn start_scan(ui: &AppWindow) {
         format!("Scanning {}…", vol.title())
     }));
     ui.set_banner_text(SharedString::new());
+    ui.set_menu_open(false);
     ui.set_rows(model(Vec::new()));
     ui.set_tiles(model(Vec::new()));
     ui.set_buckets(model(Vec::new()));
@@ -585,6 +620,7 @@ pub(crate) fn start_scan(ui: &AppWindow) {
                 a.banner = note;
                 a.view = ROOT;
                 a.selected = NONE;
+                map_page::reset(a);
                 a.hits = None;
                 if a.query.chars().count() >= a.cfg.search_min.max(1) as usize {
                     run_search(a);
@@ -652,13 +688,13 @@ pub(crate) fn refresh_view(ui: &AppWindow, a: &mut App) {
     refresh_status(ui, a);
 }
 
-fn refresh_selection(ui: &AppWindow, a: &App) {
+pub(crate) fn refresh_selection(ui: &AppWindow, a: &App) {
     refresh_rows(ui, a);
     refresh_tiles(ui, a);
     refresh_status(ui, a);
 }
 
-fn refresh_header(ui: &AppWindow, a: &App) {
+pub(crate) fn refresh_header(ui: &AppWindow, a: &App) {
     let vol = a.volumes.get(a.vol);
     ui.set_banner_text(a.banner.as_str().into());
 
@@ -703,6 +739,8 @@ fn refresh_header(ui: &AppWindow, a: &App) {
         ui.set_can_go_up(false);
     }
     ui.set_crumbs(model(crumbs));
+    ui.set_can_go_back(!a.nav.back.is_empty());
+    ui.set_can_go_forward(!a.nav.fwd.is_empty());
 
     if let Some(v) = vol {
         ui.set_used_value(units::size(v.used()).into());
@@ -767,57 +805,110 @@ fn header_colors(a: &App, top: u32, depth: u8) -> (Color, Color) {
     }
 }
 
-pub(crate) fn refresh_rows(ui: &AppWindow, a: &App) {
-    let Some(t) = &a.tree else {
-        ui.set_rows(model(Vec::new()));
-        return;
-    };
+/// Whether the table starts with a ".." row.
+pub(crate) fn has_up_row(a: &App) -> bool {
+    a.tree.is_some() && a.hits.is_none() && a.view != ROOT
+}
+
+/// The items the table lists, in order (without the ".." row).
+pub(crate) fn table_ids(a: &App, t: &Tree) -> Vec<u32> {
     if a.hits.is_none() && a.mode != 0 {
-        refresh_list_rows(ui, a, t);
-        return;
+        return a.list.as_ref().map_or_else(Vec::new, |l| l.top.clone());
     }
-    ui.set_files_header("FILES".into());
-    let searching = a.hits.is_some();
-    let ids: Vec<u32> = match &a.hits {
+    let mut ids = match &a.hits {
         Some(h) => h.clone(),
         None => t.sorted_children(a.view),
     };
+    map_page::sort(a, t, &mut ids);
+    ids.truncate(a.cfg.table_rows as usize);
+    ids
+}
+
+/// The ".." row.
+fn up_row(a: &App, t: &Tree) -> RowItem {
+    let parent = t.node(a.view).parent;
+    let name = if parent == ROOT {
+        a.volumes.get(a.vol).map_or_else(String::new, |v| v.title())
+    } else {
+        t.name(parent).to_string()
+    };
+    RowItem {
+        node: parent as i32,
+        name: format!("Back up to {name}").into(),
+        size: SharedString::new(),
+        share: 0.0,
+        share_text: SharedString::new(),
+        files: SharedString::new(),
+        dot: hex(SLATE.leaves[0]),
+        dir: true,
+        selected: false,
+        focus: false,
+        openable: true,
+        up: true,
+    }
+}
+
+pub(crate) fn refresh_rows(ui: &AppWindow, a: &App) {
+    let Some(t) = &a.tree else {
+        ui.set_rows(model(Vec::new()));
+        ui.set_table_footer(SharedString::new());
+        ui.set_marked_count(0);
+        return;
+    };
+    let ids = table_ids(a, t);
+    let (footer, marked) = map_page::footer(a, t, ids.len());
+    ui.set_table_footer(footer.into());
+    ui.set_marked_text(marked.into());
+    ui.set_marked_count(a.nav.marked.len() as i32);
+    if a.hits.is_none() && a.mode != 0 {
+        ui.set_sortable(false);
+        refresh_list_rows(ui, a, t, &ids);
+        return;
+    }
+    ui.set_sortable(true);
+    ui.set_sort_key(a.nav.sort);
+    ui.set_sort_desc(a.nav.desc);
+    ui.set_files_header("FILES".into());
+    let searching = a.hits.is_some();
     let whole = if searching {
         t.node(ROOT).size
     } else {
         t.node(a.view).size
     }
     .max(1) as f64;
-    let rows: Vec<RowItem> = ids
-        .iter()
-        .take(a.cfg.table_rows as usize)
-        .map(|&id| {
-            let n = t.node(id);
-            let share = n.size as f64 / whole;
-            let top = if searching { NONE } else { id };
-            RowItem {
-                node: id as i32,
-                name: if searching {
-                    t.path(id)
-                } else {
-                    t.name(id).to_string()
-                }
-                .into(),
-                size: units::size(n.size).into(),
-                share: share as f32,
-                share_text: units::pct(share).into(),
-                files: if n.is_dir() {
-                    units::short_count(n.files as u64)
-                } else {
-                    String::new()
-                }
-                .into(),
-                dot: leaf_color(a, t, id, top, 0),
-                dir: n.is_dir(),
-                selected: id == a.selected,
+    let mut rows: Vec<RowItem> = Vec::with_capacity(ids.len() + 1);
+    if has_up_row(a) {
+        rows.push(up_row(a, t));
+    }
+    rows.extend(ids.iter().map(|&id| {
+        let n = t.node(id);
+        let share = n.size as f64 / whole;
+        let top = if searching { NONE } else { id };
+        RowItem {
+            node: id as i32,
+            name: if searching {
+                t.path(id)
+            } else {
+                t.name(id).to_string()
             }
-        })
-        .collect();
+            .into(),
+            size: units::size(n.size).into(),
+            share: share as f32,
+            share_text: units::pct(share).into(),
+            files: if n.is_dir() {
+                units::short_count(n.files as u64)
+            } else {
+                String::new()
+            }
+            .into(),
+            dot: leaf_color(a, t, id, top, 0),
+            dir: n.is_dir(),
+            selected: a.nav.marked.contains(&id),
+            focus: id == a.selected,
+            openable: n.is_dir() && n.first_child != NONE,
+            up: false,
+        }
+    }));
     ui.set_name_header(match &a.hits {
         Some(h) if h.len() >= a.cfg.search_hits as usize => {
             format!("TOP {} MATCHES", units::count(a.cfg.search_hits as u64)).into()
@@ -957,7 +1048,7 @@ pub(crate) fn refresh_tiles(ui: &AppWindow, a: &App) {
                 label: label.into(),
                 sub: sub.into(),
                 header: tl.header,
-                selected: tl.other == 0 && tl.node == a.selected,
+                selected: tl.other == 0 && a.nav.marked.contains(&tl.node),
                 other: tl.other > 0,
             }
         })
@@ -1033,49 +1124,52 @@ fn refresh_buckets(ui: &AppWindow, a: &App) {
 
 /// The list on the Size heat, Age and Kind pages: the largest files in the
 /// view, or in the chosen group.
-fn refresh_list_rows(ui: &AppWindow, a: &App, t: &Tree) {
-    let ids: &[u32] = a.list.as_ref().map_or(&[], |l| &l.top);
+fn refresh_list_rows(ui: &AppWindow, a: &App, t: &Tree, ids: &[u32]) {
     let whole = t.node(a.view).size.max(1) as f64;
     let largest = ids.first().map_or(1, |&i| t.node(i).size.max(1)) as f64;
     let base = t.path(a.view);
     let now = now_unix();
-    let rows: Vec<RowItem> = ids
-        .iter()
-        .map(|&id| {
-            let n = t.node(id);
-            let share = n.size as f64 / whole;
-            let path = t.path(id);
-            let rel = path
-                .strip_prefix(base.as_str())
-                .unwrap_or(&path)
-                .trim_start_matches('\\')
-                .to_string();
-            let dot = match group_for(a.mode) {
-                Some(Group::Size) => {
-                    let x = 1.0 - ((largest / n.size.max(1) as f64).log10() / 3.0).min(1.0);
-                    colors::heat(0.08 + 0.92 * x as f32)
-                }
-                Some(g) => colors::group_color(a.mode, insights::group_of(t, id, g, now)),
-                None => hex(SLATE.leaves[0]),
-            };
-            RowItem {
-                node: id as i32,
-                name: rel.into(),
-                size: units::size(n.size).into(),
-                share: share as f32,
-                share_text: units::pct(share).into(),
-                files: if n.mtime > 0 {
-                    units::ago(now - n.mtime as i64)
-                } else {
-                    String::new()
-                }
-                .into(),
-                dot,
-                dir: false,
-                selected: id == a.selected,
+    let mut rows: Vec<RowItem> = Vec::with_capacity(ids.len() + 1);
+    if has_up_row(a) {
+        rows.push(up_row(a, t));
+    }
+    rows.extend(ids.iter().map(|&id| {
+        let n = t.node(id);
+        let share = n.size as f64 / whole;
+        let path = t.path(id);
+        let rel = path
+            .strip_prefix(base.as_str())
+            .unwrap_or(&path)
+            .trim_start_matches('\\')
+            .to_string();
+        let dot = match group_for(a.mode) {
+            Some(Group::Size) => {
+                let x = 1.0 - ((largest / n.size.max(1) as f64).log10() / 3.0).min(1.0);
+                colors::heat(0.08 + 0.92 * x as f32)
             }
-        })
-        .collect();
+            Some(g) => colors::group_color(a.mode, insights::group_of(t, id, g, now)),
+            None => hex(SLATE.leaves[0]),
+        };
+        RowItem {
+            node: id as i32,
+            name: rel.into(),
+            size: units::size(n.size).into(),
+            share: share as f32,
+            share_text: units::pct(share).into(),
+            files: if n.mtime > 0 {
+                units::ago(now - n.mtime as i64)
+            } else {
+                String::new()
+            }
+            .into(),
+            dot,
+            dir: false,
+            selected: a.nav.marked.contains(&id),
+            focus: id == a.selected,
+            openable: false,
+            up: false,
+        }
+    }));
     let what = match (group_for(a.mode), a.bucket) {
         (Some(g), b) if b >= 0 => {
             format!("LARGEST FILES · {}", g.names()[b as usize].to_uppercase())
@@ -1204,6 +1298,10 @@ pub(crate) fn run_search(a: &mut App) {
     let nb = needle.as_bytes();
     let mut hits: Vec<u32> = (1..t.len() as u32)
         .filter(|&i| {
+            // Deleted since the scan.
+            if t.node(i).parent == NONE {
+                return false;
+            }
             let name = t.name(i);
             if ascii {
                 name.len() >= nb.len()
@@ -1216,6 +1314,7 @@ pub(crate) fn run_search(a: &mut App) {
             }
         })
         .collect();
+    hits.retain(|&i| t.is_alive(i));
     hits.sort_unstable_by_key(|&x| std::cmp::Reverse(t.node(x).size));
     hits.truncate(a.cfg.search_hits as usize);
     a.hits = Some(hits);

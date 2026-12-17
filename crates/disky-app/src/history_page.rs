@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 use disky_core::history::{self, Snapshot};
-use disky_core::{NONE, ROOT, Tree, units};
+use disky_core::{ROOT, Tree, units};
 use slint::{ComponentHandle, SharedString};
 
 use crate::{App, AppWindow, HistBar, HistRow, model, with_app};
@@ -284,9 +284,7 @@ pub fn wire(ui: &AppWindow) {
         let ui = w.unwrap();
         let found = with_app(|a| {
             let node = a.tree.as_ref().and_then(|t| find_path(t, &path))?;
-            a.view = node;
-            a.selected = NONE;
-            crate::refresh_view(&ui, a);
+            crate::map_page::go(&ui, a, node);
             Some(())
         });
         if found.is_some() {
