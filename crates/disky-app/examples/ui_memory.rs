@@ -350,6 +350,159 @@ fn main() -> Result<(), slint::PlatformError> {
         ui.set_junk_clean_text("Clean 5.95 GB".into());
         ui.set_page(5);
     }
+    if has("settings") || has("settings2") {
+        let sv = |v: &[&str]| -> ModelRc<slint::SharedString> {
+            ModelRc::new(VecModel::from(
+                v.iter()
+                    .map(|s| (*s).into())
+                    .collect::<Vec<slint::SharedString>>(),
+            ))
+        };
+        let row = |kind: i32, key: &str, title: &str, desc: &str| SettingRow {
+            kind,
+            key: key.into(),
+            title: title.into(),
+            desc: desc.into(),
+            on: false,
+            options: ModelRc::default(),
+            index: 0,
+            value: Default::default(),
+            text: Default::default(),
+            button: Default::default(),
+            danger: false,
+            restart: false,
+            warn: false,
+            multiline: false,
+            placeholder: Default::default(),
+        };
+        let mut rows = Vec::new();
+        if has("settings") {
+            rows.push(row(
+                5,
+                "",
+                "Files & deleting",
+                "The Largest Files and Forgotten Files pages, and how anything is deleted.",
+            ));
+            rows.push(SettingRow {
+                value: "1,000".into(),
+                ..row(
+                    2,
+                    "files_count",
+                    "Files listed",
+                    "How many files Largest Files and Forgotten Files show.",
+                )
+            });
+            rows.push(row(0, "show_system", "Show Windows and program files", "List files inside Windows, Program Files and other system folders. They stay locked so they can't be deleted."));
+            rows.push(SettingRow {
+                options: sv(&["6 months", "A year", "2 years", "3 years"]),
+                index: 1,
+                ..row(
+                    1,
+                    "forgotten_age",
+                    "Forgotten after",
+                    "Default for Forgotten Files: not changed in over…",
+                )
+            });
+            rows.push(SettingRow {
+                options: sv(&["1 MB", "10 MB", "100 MB"]),
+                index: 0,
+                ..row(
+                    1,
+                    "forgotten_min",
+                    "Forgotten files at least",
+                    "Default smallest size for Forgotten Files.",
+                )
+            });
+            rows.push(SettingRow { text: "D:\\Photos\nC:\\Users\\me\\Projects".into(), multiline: true, ..row(3, "protected", "Protected folders", "One folder per line. Disky never deletes anything in them: their files are locked on Largest and Forgotten Files, left out of Duplicates, and skipped by the Junk Sweeper.") });
+            rows.push(SettingRow { warn: true, ..row(0, "delete_permanent", "Delete permanently", "Skip the Recycle Bin on Largest Files, Forgotten Files and Duplicates: space is freed at once, but files can't be restored.") });
+            rows.push(SettingRow {
+                warn: true,
+                on: true,
+                ..row(
+                    0,
+                    "confirm_delete",
+                    "Ask before deleting",
+                    "Show the confirmation with what will be removed and how much space it frees.",
+                )
+            });
+            ui.set_settings_section(3);
+        } else {
+            rows.push(row(
+                5,
+                "",
+                "Advanced & tools",
+                "Files, folders, memory and diagnostics for power users.",
+            ));
+            rows.push(SettingRow {
+                button: "Open in Notepad".into(),
+                ..row(
+                    4,
+                    "open_file",
+                    "Settings file",
+                    "Open settings.ini in Notepad. Edit it, save, then press Reload here.",
+                )
+            });
+            rows.push(SettingRow {
+                button: "Free memory".into(),
+                ..row(
+                    4,
+                    "trim",
+                    "Free unused memory",
+                    "Ask Windows to hand back memory Disky isn't using right now.",
+                )
+            });
+            rows.push(SettingRow {
+                button: "Reset".into(),
+                danger: true,
+                ..row(
+                    4,
+                    "reset",
+                    "Reset all settings",
+                    "Put every setting back to how Disky came. History is kept.",
+                )
+            });
+            rows.push(SettingRow {
+                value: "Automatic (16)".into(),
+                restart: true,
+                ..row(
+                    2,
+                    "threads",
+                    "Worker threads",
+                    "Threads for walking folders, the Junk Sweeper and the colour pages.",
+                )
+            });
+            rows.push(row(5, "", "Diagnostics", ""));
+            rows.push(SettingRow {
+                value: "13.6 MB".into(),
+                ..row(6, "", "Memory in use", "")
+            });
+            rows.push(SettingRow {
+                value: "1,204,311 items, about 55.1 MB in a temporary file".into(),
+                ..row(6, "", "Scan data", "")
+            });
+            rows.push(SettingRow {
+                value: "3.2 s, NTFS file table".into(),
+                ..row(6, "", "Last scan", "")
+            });
+            ui.set_settings_section(9);
+            ui.set_settings_restart(true);
+        }
+        ui.set_settings_sections(sv(&[
+            "General",
+            "Scanning",
+            "Disk Map",
+            "Files & deleting",
+            "Duplicates",
+            "Junk Sweeper",
+            "History",
+            "Recycle Bin",
+            "Appearance",
+            "Advanced & tools",
+            "About",
+        ]));
+        ui.set_settings_rows(ModelRc::new(VecModel::from(rows)));
+        ui.set_page(8);
+    }
     if has("dupes") {
         let c = |v: u32| Color::from_rgb_u8((v >> 16) as u8, (v >> 8) as u8, v as u8);
         let mut rows = Vec::new();

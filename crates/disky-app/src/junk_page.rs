@@ -45,6 +45,67 @@ pub struct Junk {
     collapsed: HashSet<usize>,
     /// Polls the worker's progress.
     timer: Option<Timer>,
+    /// The running scan was stopped because Settings changed the rules.
+    stale: bool,
+}
+
+/// The rule choices from Settings, copied for a worker thread.
+struct RuleSet {
+    disky: bool,
+    bleachbit: bool,
+    winapp2: bool,
+    custom: String,
+    keep: Vec<String>,
+    min_age: u64,
+    hidden: Vec<String>,
+    select: i32,
+}
+
+impl RuleSet {
+    fn of(a: &App) -> RuleSet {
+        let c = &a.cfg;
+        RuleSet {
+            disky: c.junk_disky,
+            bleachbit: c.junk_bleachbit,
+            winapp2: c.junk_winapp2,
+            custom: junk::custom_rules_text(&c.junk_custom),
+            keep: c.protected.clone(),
+            min_age: c.junk_min_age_hours.max(0) as u64 * 3600,
+            hidden: c
+                .junk_hidden
+                .iter()
+                .map(|h| h.trim().to_lowercase())
+                .collect(),
+            select: c.junk_select,
+        }
+    }
+
+    /// The rules, in the same order every time for the same settings, so a
+    /// clean finds the rules the scan numbered.
+    fn rules(&self) -> Vec<junk::Rule<'_>> {
+        let mut r = junk::rules_from(self.disky, self.bleachbit, self.winapp2);
+        r.extend(junk::parse(&self.custom, junk::Source::Custom));
+        r
+    }
+
+    fn env(&self) -> Env {
+        Env::current()
+            .with_keep(&self.keep)
+            .with_min_age(self.min_age)
+    }
+}
+
+/// A junk setting changed: earlier results no longer match the rules.
+pub fn invalidate(a: &mut App) {
+    if a.junk.cleaning {
+        return;
+    }
+    if let Some(c) = &a.junk.cancel {
+        c.store(true, Ordering::Relaxed);
+        a.junk.stale = true;
+    }
+    a.junk.items = None;
+    a.junk.selected.clear();
 }
 
 fn selected_items(a: &App) -> Vec<&Item> {
@@ -65,8 +126,12 @@ pub fn push(ui: &AppWindow, a: &App) {
     let Some(items) = &j.items else {
         ui.set_junk_rows(model(Vec::new()));
         ui.set_junk_sub(
-            "Finds caches, temporary files, logs and crash dumps that Windows and your programs can do without."
-                .into(),
+            if j.running || a.cfg.junk_autoscan {
+                "Finds caches, temporary files, logs and crash dumps that Windows and your programs can do without."
+            } else {
+                "Finds caches, temporary files, logs and crash dumps that Windows and your programs can do without. Press Scan now to look."
+            }
+            .into(),
         );
         ui.set_junk_selection(Default::default());
         ui.set_junk_any(false);
@@ -211,7 +276,7 @@ pub fn start_scan(ui: &AppWindow) {
     let total = Arc::new(AtomicU32::new(0));
     let started = with_app(|a| {
         if a.junk.running {
-            return false;
+            return None;
         }
         a.junk.running = true;
         a.junk.cleaning = false;
@@ -221,20 +286,24 @@ pub fn start_scan(ui: &AppWindow) {
         );
         watch(ui, a, done.clone(), total.clone());
         push(ui, a);
-        true
+        Some(RuleSet::of(a))
     });
-    if !started {
+    let Some(set) = started else {
         return;
-    }
+    };
     let weak = ui.as_weak();
     std::thread::spawn(move || {
-        let rules = junk::rules();
+        let rules = set.rules();
         total.store(rules.len() as u32, Ordering::Relaxed);
-        let env = Env::current();
+        let env = set.env();
         let scan = junk::scan(&rules, &env, &done, &cancel);
+        let hidden = &set.hidden;
         let items: Vec<Item> = scan
             .found
             .into_iter()
+            .filter(|f| {
+                hidden.is_empty() || !hidden.contains(&rules[f.rule as usize].name.to_lowercase())
+            })
             .map(|f| {
                 let r = &rules[f.rule as usize];
                 Item {
@@ -252,14 +321,24 @@ pub fn start_scan(ui: &AppWindow) {
         drop(rules);
         let cancelled = cancel.load(Ordering::Relaxed);
         let detected = scan.detected;
+        let select = set.select;
         let _ = weak.upgrade_in_event_loop(move |ui| {
             with_app(|a| {
                 let j = &mut a.junk;
                 j.running = false;
                 j.cancel = None;
                 j.timer = None;
+                let stale = std::mem::take(&mut j.stale);
                 if cancelled {
-                    a.files_note = "Scan stopped.".into();
+                    if stale {
+                        // Settings changed mid-scan; scan again if the page is open.
+                        if a.page == PAGE {
+                            let ui2 = ui.clone_strong();
+                            slint::Timer::single_shot(Duration::ZERO, move || start_scan(&ui2));
+                        }
+                    } else {
+                        a.files_note = "Scan stopped.".into();
+                    }
                 } else {
                     // Keep earlier choices; new items start as recommended.
                     let before: HashSet<u32> = j.items.iter().flatten().map(|i| i.rule).collect();
@@ -269,7 +348,11 @@ pub fn start_scan(ui: &AppWindow) {
                             if before.contains(&i.rule) {
                                 j.selected.contains(&i.rule)
                             } else {
-                                i.recommended
+                                match select {
+                                    1 => true,
+                                    2 => false,
+                                    _ => i.recommended,
+                                }
                             }
                         })
                         .map(|i| i.rule)
@@ -307,13 +390,13 @@ fn clean(ui: &AppWindow) {
             Arc::new(AtomicU32::new(which.len() as u32)),
         );
         push(ui, a);
-        Some(which)
+        Some((which, RuleSet::of(a)))
     });
-    let Some(which) = which else { return };
+    let Some((which, set)) = which else { return };
     let weak = ui.as_weak();
     std::thread::spawn(move || {
-        let rules = junk::rules();
-        let env = Env::current();
+        let rules = set.rules();
+        let env = set.env();
         let c = junk::clean(&rules, &which, &env, &done, &cancel);
         drop(rules);
         let stopped = cancel.load(Ordering::Relaxed);
@@ -356,7 +439,7 @@ fn clean(ui: &AppWindow) {
 
 /// The page was opened: scan the first time.
 pub fn first_scan(ui: &AppWindow) {
-    let needed = with_app(|a| a.junk.items.is_none() && !a.junk.running);
+    let needed = with_app(|a| a.junk.items.is_none() && !a.junk.running && a.cfg.junk_autoscan);
     if needed {
         start_scan(ui);
     }

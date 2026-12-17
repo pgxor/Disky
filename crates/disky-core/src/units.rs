@@ -1,23 +1,40 @@
 ﻿//! Human-friendly formatting of sizes, counts and ages.
 
-/// 1024-based, labelled like Windows Explorer: "412 GB", "52.1 GB", "6.20 MB".
+use std::sync::atomic::{AtomicU8, Ordering};
+
+static SIZE_STYLE: AtomicU8 = AtomicU8::new(0);
+
+/// How `size` writes sizes: 0 like Windows Explorer (1024-based, "KB"),
+/// 1 IEC (1024-based, "KiB"), 2 SI (1000-based, "kB", as drive makers do).
+pub fn set_size_style(style: u8) {
+    SIZE_STYLE.store(style.min(2), Ordering::Relaxed);
+}
+
+/// "412 GB", "52.1 GB", "6.20 MB", in the style chosen by `set_size_style`.
 pub fn size(bytes: u64) -> String {
-    const UNITS: [&str; 6] = ["bytes", "KB", "MB", "GB", "TB", "PB"];
-    if bytes < 1024 {
+    const WINDOWS: [&str; 6] = ["bytes", "KB", "MB", "GB", "TB", "PB"];
+    const IEC: [&str; 6] = ["bytes", "KiB", "MiB", "GiB", "TiB", "PiB"];
+    const SI: [&str; 6] = ["bytes", "kB", "MB", "GB", "TB", "PB"];
+    let (base, units) = match SIZE_STYLE.load(Ordering::Relaxed) {
+        1 => (1024.0, IEC),
+        2 => (1000.0, SI),
+        _ => (1024.0, WINDOWS),
+    };
+    if (bytes as f64) < base {
         return format!("{bytes} bytes");
     }
     let mut v = bytes as f64;
     let mut i = 0;
-    while v >= 1024.0 && i < UNITS.len() - 1 {
-        v /= 1024.0;
+    while v >= base && i < units.len() - 1 {
+        v /= base;
         i += 1;
     }
     if v >= 100.0 {
-        format!("{v:.0} {}", UNITS[i])
+        format!("{v:.0} {}", units[i])
     } else if v >= 10.0 {
-        format!("{v:.1} {}", UNITS[i])
+        format!("{v:.1} {}", units[i])
     } else {
-        format!("{v:.2} {}", UNITS[i])
+        format!("{v:.2} {}", units[i])
     }
 }
 

@@ -13,7 +13,6 @@ use crate::{App, AppWindow, DupRow, colors, files, model, now_unix, with_app, wi
 
 pub const PAGE: i32 = 3;
 /// Groups shown at once, largest waste first.
-const MAX_GROUPS: usize = 500;
 const MINS: [(u64, &str); 3] = [
     (1 << 20, "1 MB"),
     (10 << 20, "10 MB"),
@@ -99,7 +98,11 @@ pub fn push(ui: &AppWindow, a: &mut App) {
     );
 
     let mut rows: Vec<DupRow> = Vec::new();
-    for (gi, g) in groups.iter().take(MAX_GROUPS).enumerate() {
+    for (gi, g) in groups
+        .iter()
+        .take(a.cfg.dup_groups.max(1) as usize)
+        .enumerate()
+    {
         let first = t.node(g[0]);
         let name = t.name(g[0]);
         rows.push(DupRow {
@@ -158,12 +161,19 @@ fn select_extras(a: &mut App) {
         return;
     };
     a.checked.clear();
+    let policy = a.cfg.dup_keep;
     for g in groups {
-        let keep = g
-            .iter()
-            .copied()
-            .min_by_key(|&n| (t.node(n).mtime, t.path(n).len()))
-            .unwrap_or(g[0]);
+        // Settings > Duplicates > "Select extra copies" keeps.
+        let key = |n: u32| {
+            let (m, l) = (i64::from(t.node(n).mtime), t.path(n).len() as i64);
+            match policy {
+                1 => (-m, l),
+                2 => (l, m),
+                3 => (-l, m),
+                _ => (m, l),
+            }
+        };
+        let keep = g.iter().copied().min_by_key(|&n| key(n)).unwrap_or(g[0]);
         a.checked.extend(g.iter().copied().filter(|&n| n != keep));
     }
 }
@@ -195,16 +205,21 @@ fn start(ui: &AppWindow) {
                 len: t.node(id).logical,
                 path: with_volume_root(t.path(id)),
             })
+            // Protected folders (Settings) are left out entirely.
+            .filter(|c| !crate::settings::is_protected(&a.cfg.protected, &c.path))
             .collect();
+        let readers = a.cfg.dup_threads.max(1) as usize;
         let cancel = Arc::new(AtomicBool::new(false));
         a.checked.clear();
         a.files_note.clear();
         a.dupes.running = true;
         a.dupes.cancel = Some(cancel.clone());
         a.dupes.searched_min = min.1.to_string();
-        Some((cands, cancel))
+        Some((cands, cancel, readers))
     });
-    let Some((cands, cancel)) = job else { return };
+    let Some((cands, cancel, readers)) = job else {
+        return;
+    };
     let total: u64 = cands.iter().map(|c| c.len).sum();
     ui.set_dup_progress(0.0);
     ui.set_dup_progress_text(
@@ -228,7 +243,7 @@ fn start(ui: &AppWindow) {
                 let _ = w.upgrade_in_event_loop(move |ui| ui.set_dup_progress(p));
             }
         };
-        let groups = dupes::find(cands, &progress, &cancel);
+        let groups = dupes::find_with(cands, readers, &progress, &cancel);
         let cancelled = cancel.load(Ordering::Relaxed);
         let ids: Vec<Vec<u32>> = groups
             .into_iter()

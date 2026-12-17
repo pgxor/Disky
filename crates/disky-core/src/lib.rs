@@ -4,6 +4,7 @@
 pub mod history;
 pub mod insights;
 mod mapped;
+pub mod settings;
 pub mod tree;
 pub mod treemap;
 pub mod units;

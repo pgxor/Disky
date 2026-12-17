@@ -1,6 +1,6 @@
 // Disky main window: the Disk Map screen. Compact layout, with toggles that
 // hand as much room as possible to the treemap.
-import { ListView, LineEdit } from "std-widgets.slint";
+import { ListView, LineEdit, ScrollView, ComboBox } from "std-widgets.slint";
 
 export struct VolumeItem {
     title: string,
@@ -128,6 +128,27 @@ export struct JunkRow {
     // Some but not all of a group's items are ticked.
     partial: bool,
     collapsed: bool,
+}
+
+export struct SettingRow {
+    // 0 switch, 1 choice, 2 number, 3 text, 4 button, 5 heading, 6 read-only value.
+    kind: int,
+    key: string,
+    title: string,
+    desc: string,
+    on: bool,
+    options: [string],
+    index: int,
+    value: string,
+    text: string,
+    button: string,
+    danger: bool,
+    // Takes effect after Disky restarts.
+    restart: bool,
+    // Can lose files or skip a safety step.
+    warn: bool,
+    multiline: bool,
+    placeholder: string,
 }
 
 export struct LegendItem {
@@ -585,6 +606,229 @@ component BucketRow inherits Rectangle {
         Text { text: root.item.size; width: 58px; font-size: 12px; font-weight: 600; color: #1A1F2B; horizontal-alignment: right; vertical-alignment: center; }
         Text { text: root.item.share-text; width: 40px; font-size: 11px; color: #5B6472; horizontal-alignment: right; vertical-alignment: center; }
         Text { text: root.item.count; width: 70px; font-size: 11px; color: #5B6472; horizontal-alignment: right; vertical-alignment: center; overflow: elide; }
+    }
+}
+
+// An on/off switch.
+component Switch inherits Rectangle {
+    in property <bool> on;
+    callback clicked;
+    width: 34px;
+    height: 20px;
+    border-radius: 10px;
+    background: on ? #6D4AFF : (ta.has-hover ? #C9CDD6 : #D5D9E1);
+    animate background { duration: 120ms; }
+    accessible-role: checkbox;
+    accessible-checked: on;
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    Rectangle {
+        x: root.on ? parent.width - self.width - 2px : 2px;
+        y: 2px;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        background: #FFFFFF;
+        drop-shadow-blur: 2px;
+        drop-shadow-color: #0F172A40;
+        animate x { duration: 120ms; easing: ease-out; }
+    }
+}
+
+component Pill inherits Rectangle {
+    in property <string> text;
+    in property <color> ink;
+    in property <color> fill;
+    height: 16px;
+    width: pill-text.preferred-width + 10px;
+    border-radius: 8px;
+    background: fill;
+    pill-text := Text { text: root.text; font-size: 9.5px; font-weight: 600; color: root.ink; }
+}
+
+component SectionItem inherits Rectangle {
+    in property <string> text;
+    in property <bool> active;
+    callback clicked;
+    height: 28px;
+    border-radius: 7px;
+    background: active ? #F1EDFF : (ta.has-hover ? #0F172A0A : transparent);
+    accessible-role: button;
+    accessible-label: root.text;
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    Rectangle {
+        x: 0;
+        y: 6px;
+        width: 3px;
+        height: parent.height - 12px;
+        border-radius: 1.5px;
+        background: root.active ? #6D4AFF : transparent;
+    }
+    Text {
+        x: 12px;
+        text: root.text;
+        font-size: 12px;
+        font-weight: root.active ? 600 : 400;
+        color: root.active ? #4C2FD0 : #3D4554;
+        vertical-alignment: center;
+        height: parent.height;
+    }
+}
+
+// One row of the Settings page; what it shows depends on `row.kind`.
+component SettingRowItem inherits Rectangle {
+    in property <SettingRow> setting;
+    callback toggled(string);
+    callback chosen(string, int);
+    callback step(string, int);
+    callback text-edited(string, string);
+    callback action(string);
+
+    VerticalLayout {
+        // Headings
+        if setting.kind == 5 : VerticalLayout {
+            padding-top: 14px;
+            padding-bottom: 6px;
+            padding-left: 2px;
+            spacing: 2px;
+            Text { text: setting.title; font-size: 15px; font-weight: 700; color: #111827; }
+            if setting.desc != "" : Text { text: setting.desc; font-size: 12px; color: #5B6472; wrap: word-wrap; }
+        }
+
+        // Read-only values
+        if setting.kind == 6 : HorizontalLayout {
+            padding-left: 14px;
+            padding-right: 14px;
+            height: 32px;
+            spacing: 12px;
+            Text { text: setting.title; font-size: 12px; color: #5B6472; vertical-alignment: center; width: 170px; }
+            Text { text: setting.value; font-size: 12px; color: #111827; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+        }
+
+        // Everything else
+        if setting.kind <= 4 : VerticalLayout {
+            padding: 12px;
+            padding-left: 14px;
+            padding-right: 14px;
+            spacing: 8px;
+            HorizontalLayout {
+                spacing: 18px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 3px;
+                    HorizontalLayout {
+                        spacing: 6px;
+                        alignment: start;
+                        Text { text: setting.title; font-size: 12.5px; font-weight: 600; color: #111827; vertical-alignment: center; }
+                        if setting.restart : VerticalLayout {
+                            alignment: center;
+                            Pill { text: "After restart"; ink: #92400E; fill: #FEF3C7; }
+                        }
+                        if setting.warn : VerticalLayout {
+                            alignment: center;
+                            Pill { text: "Use with care"; ink: #B42318; fill: #FEE4E2; }
+                        }
+                    }
+                    if setting.desc != "" : Text { text: setting.desc; font-size: 11.5px; color: #5B6472; wrap: word-wrap; }
+                }
+                if setting.kind == 0 : VerticalLayout {
+                    alignment: center;
+                    Switch { on: setting.on; clicked => { root.toggled(setting.key); } }
+                }
+                if setting.kind == 1 && setting.options.length <= 4 : VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        height: 28px;
+                        width: seg.preferred-width + 4px;
+                        border-radius: 7px;
+                        background: #0F172A0D;
+                        seg := HorizontalLayout {
+                            padding: 2px;
+                            spacing: 2px;
+                            for o[i] in setting.options : SegButton {
+                                text: o;
+                                active: i == setting.index;
+                                clicked => { root.chosen(setting.key, i); }
+                            }
+                        }
+                    }
+                }
+                if setting.kind == 1 && setting.options.length > 4 : VerticalLayout {
+                    alignment: center;
+                    ComboBox {
+                        width: 200px;
+                        model: setting.options;
+                        current-index: setting.index;
+                        selected => { root.chosen(setting.key, self.current-index); }
+                    }
+                }
+                if setting.kind == 2 : HorizontalLayout {
+                    spacing: 6px;
+                    alignment: end;
+                    VerticalLayout {
+                        alignment: center;
+                        ToolButton { icon: "M6 12 H18"; label: "Less"; clicked => { root.step(setting.key, -1); } }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 112px;
+                            height: 28px;
+                            border-radius: 7px;
+                            background: #F6F7FB;
+                            Text { text: setting.value; font-size: 12px; font-weight: 600; color: #111827; }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        ToolButton { icon: "M6 12 H18 M12 6 V18"; label: "More"; clicked => { root.step(setting.key, 1); } }
+                    }
+                }
+                if setting.kind == 4 && !setting.danger : VerticalLayout {
+                    alignment: center;
+                    ToolButton { text: setting.button; clicked => { root.action(setting.key); } }
+                }
+                if setting.kind == 4 && setting.danger : VerticalLayout {
+                    alignment: center;
+                    PrimaryButton { text: setting.button; danger: true; clicked => { root.action(setting.key); } }
+                }
+            }
+            if setting.kind == 3 : Rectangle {
+                height: setting.multiline ? max(84px, input.preferred-height + 14px) : 30px;
+                border-radius: 7px;
+                border-width: 1px;
+                border-color: input.has-focus ? #6D4AFF : #0F172A24;
+                background: #FFFFFF;
+                clip: true;
+                if input.text == "" : Text {
+                    x: 9px;
+                    y: 7px;
+                    width: parent.width - 18px;
+                    text: setting.placeholder;
+                    font-size: 12px;
+                    color: #9AA1AD;
+                    wrap: word-wrap;
+                }
+                input := TextInput {
+                    x: 9px;
+                    y: setting.multiline ? 7px : (parent.height - self.preferred-height) / 2;
+                    width: parent.width - 18px;
+                    height: setting.multiline ? parent.height - 14px : self.preferred-height;
+                    text: setting.text;
+                    single-line: !setting.multiline;
+                    font-size: 12px;
+                    color: #111827;
+                    selection-background-color: #CFC2FF;
+                    edited => { root.text-edited(setting.key, self.text); }
+                }
+            }
+        }
     }
 }
 
@@ -1160,6 +1404,21 @@ export component AppWindow inherits Window {
     callback junk-clean();
     callback junk-open(int);
 
+    // Settings page.
+    in property <[string]> settings-sections;
+    in property <[SettingRow]> settings-rows;
+    in-out property <int> settings-section;
+    in property <bool> settings-restart;
+    callback settings-section-changed(int);
+    callback settings-search(string);
+    callback setting-toggled(string);
+    callback setting-chosen(string, int);
+    callback setting-step(string, int);
+    callback setting-text(string, string);
+    callback setting-action(string);
+    // The sidebar was collapsed or the cards hidden (saved if Settings say so).
+    callback layout-changed();
+
     changed page => { root.page-changed(self.page); }
 
     init => { keys.focus(); }
@@ -1194,7 +1453,7 @@ export component AppWindow inherits Window {
                 root.cancel-delete();
                 return accept;
             }
-            if ((root.page >= 1 && root.page <= 5) || root.page == 7) {
+            if ((root.page >= 1 && root.page <= 5) || root.page >= 7) {
                 return reject;
             }
             if (event.text == Key.Escape && root.map-full) {
@@ -1247,7 +1506,10 @@ export component AppWindow inherits Window {
                         ToolButton {
                             icon: Icons.sidebar;
                             label: root.sidebar-collapsed ? "Expand sidebar" : "Collapse sidebar";
-                            clicked => { root.sidebar-collapsed = !root.sidebar-collapsed; }
+                            clicked => {
+                                root.sidebar-collapsed = !root.sidebar-collapsed;
+                                root.layout-changed();
+                            }
                         }
                     }
 
@@ -1383,7 +1645,10 @@ export component AppWindow inherits Window {
                         icon: Icons.cards;
                         label: root.cards-hidden ? "Show summary cards" : "Hide summary cards";
                         on: !root.cards-hidden;
-                        clicked => { root.cards-hidden = !root.cards-hidden; }
+                        clicked => {
+                            root.cards-hidden = !root.cards-hidden;
+                            root.layout-changed();
+                        }
                     }
                     ToolButton {
                         icon: root.map-full ? Icons.shrink : Icons.expand;
@@ -1621,31 +1886,6 @@ export component AppWindow inherits Window {
                         }
                     }
 
-                    // Pages that are not built yet.
-                    if root.page > 5 && root.page != 7 && !root.map-full : Rectangle {
-                        background: #FFFFFF;
-                        border-radius: 10px;
-                        border-width: 1px;
-                        border-color: #0F172A14;
-                        TouchArea { }
-                        VerticalLayout {
-                            alignment: center;
-                            spacing: 6px;
-                            Text {
-                                text: "Coming soon";
-                                horizontal-alignment: center;
-                                font-size: 18px;
-                                font-weight: 700;
-                                color: #111827;
-                            }
-                            Text {
-                                text: "This part of Disky is on the roadmap. The Disk Map is ready to use now.";
-                                horizontal-alignment: center;
-                                font-size: 12px;
-                                color: #5B6472;
-                            }
-                        }
-                    }
                 }
 
                 // Status bar
@@ -2246,7 +2486,121 @@ export component AppWindow inherits Window {
                 }
             }
 
-            // ── Recycle Bin ─────────────────────────────────────────
+            // ── Settings ────────────────────────────────────────────
+            if root.page == 8 : Rectangle {
+                background: #F6F7FB;
+                TouchArea { }
+                VerticalLayout {
+                    padding: 12px;
+                    padding-top: 10px;
+                    spacing: 8px;
+
+                    HorizontalLayout {
+                        spacing: 8px;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 2px;
+                            Text { text: "Settings"; font-size: 18px; font-weight: 700; color: #111827; }
+                            Text { text: "Every change is saved as you make it, and most apply at once."; font-size: 12px; color: #5B6472; overflow: elide; }
+                        }
+                        if root.settings-restart : VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                height: 30px;
+                                width: restart-row.preferred-width + 16px;
+                                border-radius: 8px;
+                                background: #FEF3C7;
+                                restart-row := HorizontalLayout {
+                                    padding-left: 10px;
+                                    padding-right: 1px;
+                                    spacing: 10px;
+                                    Text { text: "Some changes apply after a restart"; font-size: 12px; color: #92400E; vertical-alignment: center; }
+                                    VerticalLayout {
+                                        alignment: center;
+                                        ToolButton { text: "Restart now"; clicked => { root.setting-action("restart"); } }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if root.files-note != "" : Rectangle {
+                        border-radius: 8px;
+                        background: #EEF4FF;
+                        border-width: 1px;
+                        border-color: #C7D8FA;
+                        HorizontalLayout {
+                            padding: 7px;
+                            padding-left: 10px;
+                            Text { text: root.files-note; font-size: 12px; color: #1E3A8A; wrap: word-wrap; horizontal-stretch: 1; }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        vertical-stretch: 1;
+                        spacing: 10px;
+
+                        // Sections and search
+                        Rectangle {
+                            width: 196px;
+                            background: #FFFFFF;
+                            border-radius: 10px;
+                            border-width: 1px;
+                            border-color: #0F172A14;
+                            VerticalLayout {
+                                padding: 8px;
+                                spacing: 2px;
+                                LineEdit {
+                                    height: 28px;
+                                    font-size: 12px;
+                                    placeholder-text: "Find a setting";
+                                    edited(text) => { root.settings-search(text); }
+                                }
+                                Rectangle { height: 6px; }
+                                for name[i] in root.settings-sections : SectionItem {
+                                    text: name;
+                                    active: i == root.settings-section;
+                                    clicked => { root.settings-section-changed(i); }
+                                }
+                                Rectangle { vertical-stretch: 1; }
+                            }
+                        }
+
+                        // The rows
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            background: #FFFFFF;
+                            border-radius: 10px;
+                            border-width: 1px;
+                            border-color: #0F172A14;
+                            clip: true;
+                            sv := ScrollView {
+                                rows-layout := VerticalLayout {
+                                    width: sv.visible-width;
+                                    alignment: start;
+                                    padding: 6px;
+                                    padding-left: 14px;
+                                    padding-right: 14px;
+                                    padding-bottom: 14px;
+                                    for r[i] in root.settings-rows : VerticalLayout {
+                                        vertical-stretch: 0;
+                                        if i > 0 && r.kind != 5 && root.settings-rows[i - 1].kind != 5 : Rectangle { height: 1px; background: #0F172A0D; }
+                                        SettingRowItem {
+                                            setting: r;
+                                            toggled(k) => { root.setting-toggled(k); }
+                                            chosen(k, v) => { root.setting-chosen(k, v); }
+                                            step(k, d) => { root.setting-step(k, d); }
+                                            text-edited(k, v) => { root.setting-text(k, v); }
+                                            action(k) => { root.setting-action(k); }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // ── Junk Sweeper ────────────────────────────────────────
             if root.page == 5 : Rectangle {
                 background: #F6F7FB;
@@ -2268,8 +2622,7 @@ export component AppWindow inherits Window {
                             alignment: center;
                             ToolButton {
                                 icon: Icons.refresh;
-                                text: "Scan again";
-                                enabled: root.junk-scanned;
+                                text: root.junk-scanned ? "Scan again" : "Scan now";
                                 clicked => { root.junk-scan(); }
                             }
                         }
@@ -2431,6 +2784,7 @@ export component AppWindow inherits Window {
                 }
             }
 
+            // ── Recycle Bin ─────────────────────────────────────────
             if root.page == 7 : Rectangle {
                 background: #F6F7FB;
                 TouchArea { }

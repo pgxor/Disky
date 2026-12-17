@@ -17,8 +17,9 @@ test = false
 disky-core = { version = "0.1.0", path = "../disky-core" }
 # CPU-only software renderer: the OpenGL renderer loads the GPU driver into the
 # process and costs about 180 MB on its own. Measured: 210 MB vs 29 MB idle.
+rayon = "1.12.0"
 slint = { version = "1.19.1", default-features = false, features = ["compat-1-2", "std", "backend-winit", "renderer-software", "accessibility"] }
-windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_System_Threading", "Win32_System_Time", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_System_ProcessStatus", "Win32_System_Threading", "Win32_System_Time", "Win32_UI_HiDpi", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [build-dependencies]
 embed-resource = "3.0.12"

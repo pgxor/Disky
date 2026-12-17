@@ -12,9 +12,6 @@ use crate::{App, AppWindow, FileRow, colors, model, now_unix, trash, with_app, w
 pub const LARGEST: i32 = 1;
 pub const FORGOTTEN: i32 = 2;
 
-/// The most files a page lists.
-const MAX_FILES: usize = 1000;
-
 /// "Not changed in over …" choices, in days.
 const AGES: [(i64, &str); 4] = [
     (182, "6 months"),
@@ -102,11 +99,12 @@ pub fn refresh(ui: &AppWindow, a: &mut App) {
     let removed = &a.removed;
     let age = AGES[a.forgotten_age.clamp(0, 3) as usize];
     let min = MINS[a.forgotten_min.clamp(0, 2) as usize];
+    let count = a.cfg.files_count.max(1) as usize;
     let found = if a.page == LARGEST {
-        find_files(t, ROOT, skip, MAX_FILES, |i, _| !removed.contains(&i))
+        find_files(t, ROOT, skip, count, |i, _| !removed.contains(&i))
     } else {
         let cutoff = now_unix() - age.0 * 86_400;
-        find_files(t, ROOT, skip, MAX_FILES, |i, n| {
+        find_files(t, ROOT, skip, count, |i, n| {
             n.mtime > 0 && (n.mtime as i64) < cutoff && n.size >= min.0 && !removed.contains(&i)
         })
     };
@@ -116,7 +114,14 @@ pub fn refresh(ui: &AppWindow, a: &mut App) {
         .top
         .iter()
         .copied()
-        .filter(|&f| system.contains(&top_level(t, f)))
+        .filter(|&f| {
+            system.contains(&top_level(t, f))
+                || (!a.cfg.protected.is_empty()
+                    && crate::settings::is_protected(
+                        &a.cfg.protected,
+                        &with_volume_root(t.path(f)),
+                    ))
+        })
         .collect();
     let visible: HashSet<u32> = found.top.iter().copied().collect();
     a.checked
@@ -235,6 +240,8 @@ pub fn wire(ui: &AppWindow) {
                 crate::recycle_page::refresh(&ui, a);
             } else if p == crate::junk_page::PAGE {
                 crate::junk_page::push(&ui, a);
+            } else if p == crate::settings_page::PAGE {
+                crate::settings_page::push(&ui, a);
             }
         });
         if p == crate::junk_page::PAGE {
@@ -299,40 +306,60 @@ pub fn wire(ui: &AppWindow) {
     let w = ui.as_weak();
     ui.on_files_delete(move || {
         let ui = w.unwrap();
-        with_app(|a| {
-            let Some(t) = &a.tree else { return };
+        let now = with_app(|a| {
+            let Some(t) = &a.tree else { return false };
             if a.checked.is_empty() || a.deleting {
-                return;
+                return false;
             }
             let mut ids: Vec<u32> = a.checked.iter().copied().collect();
             ids.sort_unstable_by_key(|&n| std::cmp::Reverse(t.node(n).size));
             let bytes: u64 = ids.iter().map(|&n| t.node(n).size).sum();
             let count = ids.len();
-            let mut text = format!(
-                "This frees about {}. You can restore them from the Recycle Bin until you empty it.\n",
-                units::size(bytes)
-            );
+            if !a.cfg.confirm_delete {
+                return true;
+            }
+            let permanent = a.cfg.delete_permanent;
+            let mut text = if permanent {
+                format!(
+                    "This frees about {}. They are deleted for good, not moved to the Recycle Bin, and can't be restored.\n",
+                    units::size(bytes)
+                )
+            } else {
+                format!(
+                    "This frees about {}. You can restore them from the Recycle Bin until you empty it.\n",
+                    units::size(bytes)
+                )
+            };
             for &n in ids.iter().take(5) {
                 text += &format!("\n• {}  ({})", t.name(n), units::size(t.node(n).size));
             }
             if count > 5 {
                 text += &format!("\n• and {} more", units::count(count as u64 - 5));
             }
+            let files = if count == 1 {
+                "1 file".to_string()
+            } else {
+                format!("{} files", units::count(count as u64))
+            };
             ui.set_confirm_title(
-                if count == 1 {
-                    "Move 1 file to the Recycle Bin?".to_string()
+                if permanent {
+                    format!("Delete {files} permanently?")
                 } else {
-                    format!(
-                        "Move {} files to the Recycle Bin?",
-                        units::count(count as u64)
-                    )
+                    format!("Move {files} to the Recycle Bin?")
                 }
                 .into(),
             );
             ui.set_confirm_text(text.into());
-            ui.set_confirm_button("Move to Recycle Bin".into());
+            ui.set_confirm_button(
+                if permanent { "Delete permanently" } else { "Move to Recycle Bin" }.into(),
+            );
             ui.set_confirm_open(true);
+            false
         });
+        // "Ask before deleting" is off.
+        if now {
+            ui.invoke_confirm_delete();
+        }
     });
 
     let w = ui.as_weak();
@@ -349,6 +376,10 @@ pub fn wire(ui: &AppWindow) {
         }
         if page == crate::junk_page::PAGE {
             crate::junk_page::confirmed(&ui);
+            return;
+        }
+        if page == crate::settings_page::PAGE {
+            crate::settings_page::confirmed(&ui);
             return;
         }
         let job = with_app(|a| {
@@ -371,19 +402,23 @@ pub fn wire(ui: &AppWindow) {
             }
             let paths: Vec<String> = ids.iter().map(|&n| with_volume_root(t.path(n))).collect();
             a.deleting = true;
+            let permanent = a.cfg.delete_permanent;
             a.files_note = format!(
-                "Moving {} files to the Recycle Bin…",
+                "{} {} files…",
+                if permanent { "Deleting" } else { "Moving" },
                 units::count(ids.len() as u64)
-            );
-            Some((ids, paths))
+            ) + if permanent { "" } else { " to the Recycle Bin" };
+            Some((ids, paths, permanent))
         });
-        let Some((ids, paths)) = job else { return };
+        let Some((ids, paths, permanent)) = job else {
+            return;
+        };
         ui.set_deleting(true);
         ui.set_files_note(SharedString::from(with_app(|a| a.files_note.clone())));
 
         let weak = ui.as_weak();
         std::thread::spawn(move || {
-            let gone = trash::recycle(&paths);
+            let gone = trash::remove(&paths, permanent);
             let _ = weak.upgrade_in_event_loop(move |ui| {
                 with_app(|a| finish_delete(&ui, a, &ids, &gone));
             });
@@ -413,10 +448,20 @@ fn finish_delete(ui: &AppWindow, a: &mut App, ids: &[u32], gone: &[bool]) {
     let failed = ids.len() as u64 - moved - gone_before;
     let mut note = if moved > 0 {
         format!(
-            "Moved {} {} ({}) to the Recycle Bin.",
+            "{} {} {} ({}){}.",
+            if a.cfg.delete_permanent {
+                "Deleted"
+            } else {
+                "Moved"
+            },
             units::count(moved),
             if moved == 1 { "file" } else { "files" },
-            units::size(freed)
+            units::size(freed),
+            if a.cfg.delete_permanent {
+                " permanently"
+            } else {
+                " to the Recycle Bin"
+            },
         )
     } else {
         String::from("Nothing was moved.")

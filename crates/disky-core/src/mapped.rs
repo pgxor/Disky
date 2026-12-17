@@ -33,9 +33,10 @@ unsafe impl Sync for MappedFile {}
 impl MappedFile {
     /// Writes `parts` one after another (each starting on an 8-byte boundary)
     /// to a new temporary file and maps it.
-    pub fn create(parts: &[&[u8]]) -> io::Result<Self> {
+    pub fn create(parts: &[&[u8]], dir: Option<&std::path::Path>) -> io::Result<Self> {
         static COUNTER: AtomicU32 = AtomicU32::new(0);
-        let path = std::env::temp_dir().join(format!(
+        let dir = dir.map_or_else(std::env::temp_dir, std::path::Path::to_path_buf);
+        let path = dir.join(format!(
             "disky-{}-{}.tree",
             std::process::id(),
             COUNTER.fetch_add(1, Ordering::Relaxed)

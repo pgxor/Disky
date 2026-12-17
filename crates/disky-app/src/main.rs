@@ -8,6 +8,8 @@ mod files;
 mod history_page;
 mod junk_page;
 mod recycle_page;
+mod settings;
+mod settings_page;
 mod trash;
 
 use std::cell::RefCell;
@@ -24,13 +26,6 @@ use slint::{Color, ComponentHandle, ModelRc, SharedString, Timer, TimerMode, Vec
 use colors::{FAMILIES, SLATE, hex};
 
 slint::include_modules!();
-
-/// The most rows the table shows at once.
-const MAX_ROWS: usize = 2000;
-/// The most search results kept.
-const MAX_HITS: usize = 1000;
-/// The most files listed on the Size heat, Age and Kind pages.
-const MAX_LIST: usize = 500;
 
 /// Everything the UI shows. Lives on the UI thread only.
 struct App {
@@ -78,6 +73,9 @@ struct App {
     bin: Vec<disky_core::recycle::Item>,
     bin_action: recycle_page::Action,
     junk: junk_page::Junk,
+    /// Every setting (see settings.rs).
+    cfg: settings::Settings,
+    settings: settings_page::Page,
 }
 
 impl App {
@@ -119,6 +117,8 @@ impl App {
             bin: Vec::new(),
             bin_action: recycle_page::Action::None,
             junk: junk_page::Junk::default(),
+            cfg: settings::Settings::default(),
+            settings: settings_page::Page::default(),
         }
     }
 }
@@ -131,7 +131,7 @@ fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> R {
     APP.with(|a| f(&mut a.borrow_mut()))
 }
 
-fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
+pub(crate) fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
     ModelRc::new(VecModel::from(v))
 }
 
@@ -150,19 +150,52 @@ fn main() -> Result<(), slint::PlatformError> {
         return Ok(());
     }
 
+    let cfg = settings::load();
+    settings::before_window(&cfg);
     let ui = AppWindow::new()?;
 
     let system_drive = std::env::var("SystemDrive")
         .ok()
         .and_then(|s| s.chars().next())
         .unwrap_or('C');
+    let start_drive = match cfg.start_drive.as_str() {
+        "system" => system_drive,
+        "last" => cfg.last_drive.chars().next().unwrap_or(system_drive),
+        d => d.chars().next().unwrap_or(system_drive),
+    }
+    .to_ascii_uppercase();
+    let (scan_now, start_page) = (cfg.scan_on_start, cfg.start_page);
     with_app(|a| {
+        a.settings.at_start = (cfg.threads, cfg.ui_scale);
+        a.mode = cfg.map_mode;
+        a.depth = cfg.map_depth;
+        a.show_system = cfg.show_system;
+        a.forgotten_age = cfg.forgotten_age;
+        a.forgotten_min = cfg.forgotten_min;
+        a.dupes.min = cfg.dup_min;
+        ui.set_color_mode(a.mode);
+        ui.set_depth(a.depth);
+        ui.set_show_system(a.show_system);
+        ui.set_forgotten_age(a.forgotten_age);
+        ui.set_forgotten_min(a.forgotten_min);
+        ui.set_dup_min(a.dupes.min);
+        if cfg.remember_layout {
+            ui.set_sidebar_collapsed(cfg.sidebar_collapsed);
+            ui.set_cards_hidden(cfg.cards_hidden);
+        }
+        a.cfg = cfg;
         a.volumes = volumes::list();
         a.vol = a
             .volumes
             .iter()
-            .position(|v| v.letter == system_drive)
+            .position(|v| v.letter == start_drive)
+            .or_else(|| a.volumes.iter().position(|v| v.letter == system_drive))
             .unwrap_or(0);
+        if !scan_now {
+            a.banner =
+                "Scanning at start is turned off in Settings. Press Rescan to scan this drive."
+                    .into();
+        }
         refresh_volumes(&ui, a);
         refresh_view(&ui, a);
         // Fills in the sidebar's Recycle Bin size.
@@ -175,6 +208,7 @@ fn main() -> Result<(), slint::PlatformError> {
     history_page::wire(&ui);
     recycle_page::wire(&ui);
     junk_page::wire(&ui);
+    settings_page::wire(&ui);
 
     // Lay the map out again whenever its area changes size.
     let resize_timer = Timer::default();
@@ -192,7 +226,12 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
 
-    start_scan(&ui);
+    if start_page != 0 {
+        ui.set_page(start_page);
+    }
+    if scan_now {
+        start_scan(&ui);
+    }
     ui.run()
 }
 
@@ -205,6 +244,8 @@ fn wire_callbacks(ui: &AppWindow) {
                 return false;
             }
             a.vol = i as usize;
+            a.cfg.last_drive = a.volumes[a.vol].letter.to_string();
+            let _ = settings::save(&a.cfg);
             refresh_volumes(&ui, a);
             true
         });
@@ -381,7 +422,7 @@ fn with_volume_root(p: String) -> String {
 
 // ── Scanning ────────────────────────────────────────────────────────────
 
-fn start_scan(ui: &AppWindow) {
+pub(crate) fn start_scan(ui: &AppWindow) {
     let Some(vol) = with_app(|a| {
         if a.scanning || a.deleting || a.volumes.is_empty() {
             return None;
@@ -392,12 +433,17 @@ fn start_scan(ui: &AppWindow) {
         a.selected = NONE;
         a.hits = None;
         a.banner.clear();
-        Some(a.volumes[a.vol].clone())
+        let spill = a.cfg.spill.then(|| {
+            let d = a.cfg.spill_dir.trim();
+            (!d.is_empty()).then(|| std::path::PathBuf::from(d))
+        });
+        Some((a.volumes[a.vol].clone(), a.cfg.scan_method == 1, spill))
     }) else {
         return;
     };
+    let (vol, always_walk, spill) = vol;
 
-    let ntfs = vol.fs.eq_ignore_ascii_case("NTFS");
+    let ntfs = vol.fs.eq_ignore_ascii_case("NTFS") && !always_walk;
     ui.set_scanning(true);
     ui.set_progress(0.0);
     ui.set_progress_text(SharedString::from(if ntfs {
@@ -459,7 +505,13 @@ fn start_scan(ui: &AppWindow) {
         };
         let mut tree = tree;
         // Move the file data out of private memory into a mapped temp file.
-        let _ = tree.spill_to_disk();
+        if let Some(dir) = &spill
+            && tree.spill_to_disk_in(dir.as_deref()).is_err()
+            && dir.is_some()
+        {
+            // The chosen folder failed (gone, or read-only): use the temp folder.
+            let _ = tree.spill_to_disk();
+        }
         let secs = started.elapsed().as_secs_f64();
 
         let _ = ui_weak.upgrade_in_event_loop(move |ui| {
@@ -472,7 +524,7 @@ fn start_scan(ui: &AppWindow) {
                 a.view = ROOT;
                 a.selected = NONE;
                 a.hits = None;
-                if a.query.chars().count() >= 2 {
+                if a.query.chars().count() >= a.cfg.search_min.max(1) as usize {
                     run_search(a);
                 }
                 ui.set_scanning(false);
@@ -488,7 +540,7 @@ fn start_scan(ui: &AppWindow) {
 
 // ── Refreshing the UI from state ────────────────────────────────────────
 
-fn refresh_volumes(ui: &AppWindow, a: &App) {
+pub(crate) fn refresh_volumes(ui: &AppWindow, a: &App) {
     let items: Vec<VolumeItem> = a
         .volumes
         .iter()
@@ -518,7 +570,7 @@ fn refresh_volumes(ui: &AppWindow, a: &App) {
 }
 
 /// Everything that depends on the current folder.
-fn refresh_view(ui: &AppWindow, a: &mut App) {
+pub(crate) fn refresh_view(ui: &AppWindow, a: &mut App) {
     a.families.clear();
     if let Some(t) = &a.tree {
         let mut k = 0;
@@ -653,7 +705,7 @@ fn header_colors(a: &App, top: u32, depth: u8) -> (Color, Color) {
     }
 }
 
-fn refresh_rows(ui: &AppWindow, a: &App) {
+pub(crate) fn refresh_rows(ui: &AppWindow, a: &App) {
     let Some(t) = &a.tree else {
         ui.set_rows(model(Vec::new()));
         return;
@@ -676,7 +728,7 @@ fn refresh_rows(ui: &AppWindow, a: &App) {
     .max(1) as f64;
     let rows: Vec<RowItem> = ids
         .iter()
-        .take(MAX_ROWS)
+        .take(a.cfg.table_rows as usize)
         .map(|&id| {
             let n = t.node(id);
             let share = n.size as f64 / whole;
@@ -705,14 +757,16 @@ fn refresh_rows(ui: &AppWindow, a: &App) {
         })
         .collect();
     ui.set_name_header(match &a.hits {
-        Some(h) if h.len() >= MAX_HITS => format!("TOP {MAX_HITS} MATCHES").into(),
+        Some(h) if h.len() >= a.cfg.search_hits as usize => {
+            format!("TOP {} MATCHES", units::count(a.cfg.search_hits as u64)).into()
+        }
         Some(h) => format!("{} MATCHES", units::count(h.len() as u64)).into(),
         None => "NAME".into(),
     });
     ui.set_rows(model(rows));
 }
 
-fn refresh_tiles(ui: &AppWindow, a: &App) {
+pub(crate) fn refresh_tiles(ui: &AppWindow, a: &App) {
     let Some(t) = &a.tree else {
         ui.set_tiles(model(Vec::new()));
         return;
@@ -720,6 +774,10 @@ fn refresh_tiles(ui: &AppWindow, a: &App) {
     let (w, h) = a.map_size;
     let opt = treemap::Options {
         max_depth: a.depth as u8,
+        min_area: a.cfg.min_area as f32,
+        max_tiles: a.cfg.max_tiles as usize,
+        pad: a.cfg.tile_pad as f32,
+        gap: a.cfg.tile_gap as f32,
         ..Default::default()
     };
     let tiles = treemap::layout(t, a.view, w, h, &opt);
@@ -864,7 +922,7 @@ fn refresh_list(a: &mut App) {
             g,
             (a.bucket >= 0).then_some(a.bucket as usize),
             &[],
-            MAX_LIST,
+            a.cfg.list_files as usize,
             now_unix(),
         )),
         _ => None,
@@ -1059,10 +1117,10 @@ fn refresh_status(ui: &AppWindow, a: &App) {
 
 // ── Search ──────────────────────────────────────────────────────────────
 
-fn run_search(a: &mut App) {
+pub(crate) fn run_search(a: &mut App) {
     let q = a.query.trim().to_string();
     let Some(t) = &a.tree else { return };
-    if q.chars().count() < 2 {
+    if q.chars().count() < a.cfg.search_min.max(1) as usize {
         a.hits = None;
         return;
     }
@@ -1084,6 +1142,6 @@ fn run_search(a: &mut App) {
         })
         .collect();
     hits.sort_unstable_by_key(|&x| std::cmp::Reverse(t.node(x).size));
-    hits.truncate(MAX_HITS);
+    hits.truncate(a.cfg.search_hits as usize);
     a.hits = Some(hits);
 }

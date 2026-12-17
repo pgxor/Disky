@@ -11,10 +11,7 @@ use crate::{App, AppWindow, HistBar, HistRow, model, with_app};
 
 pub const PAGE: i32 = 4;
 /// Bars in the chart: the most recent scans.
-const MAX_BARS: usize = 30;
 const MAX_ROWS: usize = 300;
-/// Changes smaller than this aren't listed.
-const MIN_CHANGE: u64 = 1 << 20;
 
 /// Where a drive's history lives: %LOCALAPPDATA%\Disky\history\C.txt.
 fn file_for(letter: char) -> Option<PathBuf> {
@@ -84,10 +81,21 @@ pub fn record(ui: &AppWindow, a: &App) {
     let Some(file) = file_for(v.letter) else {
         return;
     };
-    let snap = history::snapshot(t, crate::now_unix(), v.used(), v.total);
+    if !a.cfg.hist_record {
+        return;
+    }
+    let snap = history::snapshot_with(
+        t,
+        crate::now_unix(),
+        v.used(),
+        v.total,
+        a.cfg.hist_depth.clamp(1, 6) as usize,
+        a.cfg.hist_min_mb.max(1) as u64 * (1 << 20),
+    );
+    let keep = a.cfg.hist_keep.max(1) as usize;
     let weak = ui.as_weak();
     std::thread::spawn(move || {
-        let saved = history::append(&file, &snap).is_ok();
+        let saved = history::append_keep(&file, &snap, keep).is_ok();
         let _ = weak.upgrade_in_event_loop(move |ui| {
             with_app(|a| {
                 if saved {
@@ -137,7 +145,7 @@ pub fn refresh(ui: &AppWindow, a: &mut App) {
         .unwrap_or(all.len().saturating_sub(2));
 
     // Chart: change in used space at each scan, against the scan before it.
-    let start = all.len().saturating_sub(MAX_BARS);
+    let start = all.len().saturating_sub(a.cfg.hist_bars.max(1) as usize);
     let deltas: Vec<i64> = (start..all.len())
         .map(|i| {
             if i == 0 {
@@ -214,7 +222,11 @@ pub fn refresh(ui: &AppWindow, a: &mut App) {
         .into(),
     );
 
-    let changes = history::compare(base, latest, MIN_CHANGE);
+    let changes = history::compare(
+        base,
+        latest,
+        a.cfg.hist_min_change_mb.max(1) as u64 * (1 << 20),
+    );
     let top = changes
         .first()
         .map_or(1, |c| c.delta().unsigned_abs())

@@ -125,7 +125,20 @@ pub fn find(
     progress: &(dyn Fn(f32) + Sync),
     cancel: &AtomicBool,
 ) -> Vec<Vec<Candidate>> {
-    let pool = match rayon::ThreadPoolBuilder::new().num_threads(READERS).build() {
+    find_with(candidates, READERS, progress, cancel)
+}
+
+/// Like `find`, reading with `readers` threads at once.
+pub fn find_with(
+    candidates: Vec<Candidate>,
+    readers: usize,
+    progress: &(dyn Fn(f32) + Sync),
+    cancel: &AtomicBool,
+) -> Vec<Vec<Candidate>> {
+    let pool = match rayon::ThreadPoolBuilder::new()
+        .num_threads(readers.clamp(1, 64))
+        .build()
+    {
         Ok(p) => p,
         Err(_) => return Vec::new(),
     };

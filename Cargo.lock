@@ -953,6 +953,7 @@ version = "0.1.0"
 dependencies = [
  "disky-core",
  "embed-resource",
+ "rayon",
  "slint",
  "slint-build",
  "windows-sys 0.101.0",

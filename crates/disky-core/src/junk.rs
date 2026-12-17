@@ -45,9 +45,10 @@ pub enum Group {
     Applications,
     Games,
     Developer,
+    Custom,
 }
 
-pub const GROUPS: [Group; 8] = [
+pub const GROUPS: [Group; 9] = [
     Group::Windows,
     Group::Browsers,
     Group::Internet,
@@ -56,6 +57,7 @@ pub const GROUPS: [Group; 8] = [
     Group::Applications,
     Group::Games,
     Group::Developer,
+    Group::Custom,
 ];
 
 impl Group {
@@ -69,6 +71,7 @@ impl Group {
             Group::Applications => "Applications",
             Group::Games => "Games",
             Group::Developer => "Developer tools",
+            Group::Custom => "Your own rules",
         }
     }
 
@@ -99,6 +102,8 @@ pub enum Source {
     Disky,
     BleachBit,
     Winapp2,
+    /// Rules the user wrote in Settings.
+    Custom,
 }
 
 impl Source {
@@ -107,6 +112,7 @@ impl Source {
             Source::Disky => "Disky",
             Source::BleachBit => "BleachBit",
             Source::Winapp2 => "Winapp2",
+            Source::Custom => "Yours",
         }
     }
 }
@@ -193,9 +199,45 @@ const PERSONAL: [&str; 55] = [
 
 /// Parses all built-in rule sets, in order.
 pub fn rules() -> Vec<Rule<'static>> {
-    let mut out = parse(WINDOWS_RULES, Source::Disky);
-    out.extend(parse(BLEACHBIT_RULES, Source::BleachBit));
-    out.extend(parse(WINAPP2_RULES, Source::Winapp2));
+    rules_from(true, true, true)
+}
+
+/// Parses the chosen built-in rule sets, in the usual order.
+pub fn rules_from(disky: bool, bleachbit: bool, winapp2: bool) -> Vec<Rule<'static>> {
+    let mut out = Vec::new();
+    if disky {
+        out.extend(parse(WINDOWS_RULES, Source::Disky));
+    }
+    if bleachbit {
+        out.extend(parse(BLEACHBIT_RULES, Source::BleachBit));
+    }
+    if winapp2 {
+        out.extend(parse(WINAPP2_RULES, Source::Winapp2));
+    }
+    out
+}
+
+/// Turns the user's own rules, one `folder|files|flags` line each (the part
+/// after `FileKey1=` in winapp2.ini), into rule text for `parse` with
+/// `Source::Custom`. Lines starting with `;` or `#` are comments.
+pub fn custom_rules_text(lines: &[String]) -> String {
+    let mut out = String::new();
+    for l in lines {
+        let l = l.trim();
+        if l.is_empty() || l.starts_with(';') || l.starts_with('#') {
+            continue;
+        }
+        let key = if l.contains('|') {
+            l.to_string()
+        } else {
+            format!("{l}|*|RECURSE")
+        };
+        let dir = key.split('|').next().unwrap_or("").trim_end_matches('\\');
+        let name = dir.rsplit('\\').next().unwrap_or(dir);
+        out.push_str(&format!(
+            "[{name} ({dir})]\nGroup=Your own rules\nDefault=True\nFileKey1={key}\n\n"
+        ));
+    }
     out
 }
 
@@ -308,6 +350,10 @@ pub struct Env {
     protected: Vec<String>,
     os: (u32, u32),
     now: u64,
+    /// Lower-case folders whose files are never touched.
+    keep: Vec<String>,
+    /// Files changed more recently than this many seconds ago are skipped.
+    min_age: u64,
 }
 
 impl Env {
@@ -432,7 +478,35 @@ impl Env {
             protected: prot,
             os,
             now,
+            keep: Vec::new(),
+            min_age: 0,
         }
+    }
+
+    /// Never touches files in these folders (or the files themselves).
+    pub fn with_keep(mut self, paths: &[String]) -> Env {
+        self.keep = paths
+            .iter()
+            .map(|p| p.trim().trim_end_matches('\\').to_lowercase())
+            .filter(|p| !p.is_empty())
+            .collect();
+        self
+    }
+
+    /// Skips every file changed less than `secs` seconds ago, on top of
+    /// rules' own `AGE=`.
+    pub fn with_min_age(mut self, secs: u64) -> Env {
+        self.min_age = secs;
+        self
+    }
+
+    fn is_kept(&self, lower_path: &str) -> bool {
+        self.keep.iter().any(|k| {
+            lower_path == k
+                || (lower_path.len() > k.len()
+                    && lower_path.starts_with(k.as_str())
+                    && lower_path.as_bytes()[k.len()] == b'\\')
+        })
     }
 
     /// Expands %variables%. A variable with two values (like %ProgramFiles%)
@@ -752,6 +826,7 @@ impl Rule<'_> {
                     min_age = d.parse::<u64>().unwrap_or(0) * 86_400;
                 }
             }
+            let min_age = min_age.max(env.min_age);
             let mut seen: HashSet<String> = HashSet::new();
             for expanded in env.expand(dir_pat) {
                 for d in glob(&expanded, true) {
@@ -763,7 +838,7 @@ impl Rule<'_> {
                     if shown.starts_with('\\') || ((recurse || all) && env.is_protected(&shown)) {
                         continue;
                     }
-                    if !seen.insert(shown.to_lowercase()) {
+                    if !seen.insert(shown.to_lowercase()) || env.is_kept(&shown.to_lowercase()) {
                         continue;
                     }
                     let mut dirs: Vec<PathBuf> = Vec::new();
@@ -782,7 +857,10 @@ impl Rule<'_> {
                                 continue;
                             }
                             if md.is_dir() {
-                                if recurse {
+                                if recurse
+                                    && (env.keep.is_empty()
+                                        || !env.is_kept(&display(&e.path()).to_lowercase()))
+                                {
                                     stack.push(e.path());
                                 }
                                 continue;
@@ -805,9 +883,9 @@ impl Rule<'_> {
                             }
                             let path = e.path();
                             let shown = display(&path);
-                            if !excludes.is_empty() {
+                            if !excludes.is_empty() || !env.keep.is_empty() {
                                 let lower = shown.to_lowercase();
-                                if excludes.iter().any(|x| wild(x, &lower)) {
+                                if excludes.iter().any(|x| wild(x, &lower)) || env.is_kept(&lower) {
                                     continue;
                                 }
                             }
@@ -1107,6 +1185,29 @@ FileKey1=%Test%|*.ini|RECURSE
         assert!(app.join(r"cache\sub").exists(), "RECURSE keeps folders");
         assert!(!app.join("tmp1").exists(), "REMOVESELF removes the folder");
         assert!(!ro.exists());
+
+        // Protected folders and your own rules.
+        fs::write(app.join(r"cache\a.bin"), [0u8; 10]).unwrap();
+        fs::write(app.join(r"cache\sub\b.bin"), [0u8; 10]).unwrap();
+        let custom = custom_rules_text(&[
+            format!(r"{}\app\cache", root.display()),
+            "; a comment".to_string(),
+        ]);
+        let mine = parse(&custom, Source::Custom);
+        assert_eq!(mine.len(), 1);
+        assert_eq!(mine[0].group, Group::Custom);
+        assert!(mine[0].recommended);
+        let kept = Env::with(
+            vec![("Test".into(), vec![root.to_string_lossy().into_owned()])],
+            vec![],
+            (10, 0),
+        )
+        .with_keep(&[format!(r"{}\app\cache\sub", root.display())]);
+        let s = scan(&mine, &kept, &progress, &cancel);
+        // keep.dat (7) and a.bin (10); b.bin is in the protected folder.
+        assert_eq!((s.found[0].files, s.found[0].bytes), (2, 17));
+        let young = Env::with(vec![], vec![], (10, 0)).with_min_age(3600);
+        assert!(scan(&mine, &young, &progress, &cancel).found.is_empty());
         fs::remove_dir_all(&root).unwrap();
     }
 }

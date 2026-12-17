@@ -35,15 +35,28 @@ pub struct Snapshot {
 
 /// Records the folders of a finished scan.
 pub fn snapshot(t: &Tree, time: i64, used: u64, total: u64) -> Snapshot {
+    snapshot_with(t, time, used, total, MAX_DEPTH, MIN_FOLDER)
+}
+
+/// Like `snapshot`, recording folders down to `max_depth` levels that are at
+/// least `min_folder` bytes.
+pub fn snapshot_with(
+    t: &Tree,
+    time: i64,
+    used: u64,
+    total: u64,
+    max_depth: usize,
+    min_folder: u64,
+) -> Snapshot {
     let mut folders = Vec::new();
     let mut stack: Vec<(u32, String, usize)> = vec![(ROOT, String::new(), 0)];
     while let Some((node, path, depth)) = stack.pop() {
-        if depth == MAX_DEPTH {
+        if depth == max_depth {
             continue;
         }
         for c in t.children(node) {
             let n = t.node(c);
-            if !n.is_dir() || n.size < MIN_FOLDER {
+            if !n.is_dir() || n.size < min_folder {
                 continue;
             }
             let p = if path.is_empty() {
@@ -113,12 +126,17 @@ pub fn load(file: &Path) -> Vec<Snapshot> {
 
 /// Adds a scan to a drive's history, dropping the oldest beyond `KEEP`.
 pub fn append(file: &Path, s: &Snapshot) -> io::Result<()> {
+    append_keep(file, s, KEEP)
+}
+
+/// Adds a scan to a drive's history, keeping the latest `keep` scans.
+pub fn append_keep(file: &Path, s: &Snapshot, keep: usize) -> io::Result<()> {
     if let Some(dir) = file.parent() {
         std::fs::create_dir_all(dir)?;
     }
     let mut all = load(file);
     all.push(s.clone());
-    let skip = all.len().saturating_sub(KEEP);
+    let skip = all.len().saturating_sub(keep.max(1));
     // Write a new file, then replace the old one, so a crash can't leave half a file.
     let tmp = file.with_extension("tmp");
     {

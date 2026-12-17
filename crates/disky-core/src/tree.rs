@@ -192,6 +192,11 @@ impl Tree {
     /// Moves the node array and names into a memory-mapped temporary file and
     /// frees the private copies. On failure the tree simply stays in memory.
     pub fn spill_to_disk(&mut self) -> std::io::Result<()> {
+        self.spill_to_disk_in(None)
+    }
+
+    /// Like `spill_to_disk`, putting the file in `dir` (the temp folder if None).
+    pub fn spill_to_disk_in(&mut self, dir: Option<&std::path::Path>) -> std::io::Result<()> {
         let Store::Owned { nodes, names } = &self.store else {
             return Ok(());
         };
@@ -199,7 +204,7 @@ impl Tree {
         let node_bytes = unsafe {
             std::slice::from_raw_parts(nodes.as_ptr().cast::<u8>(), size_of_val(nodes.as_slice()))
         };
-        let mapped = crate::mapped::MappedFile::create(&[node_bytes, names.as_bytes()])?;
+        let mapped = crate::mapped::MappedFile::create(&[node_bytes, names.as_bytes()], dir)?;
         self.store = Store::Mapped(mapped);
         Ok(())
     }

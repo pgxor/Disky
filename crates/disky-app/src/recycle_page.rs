@@ -3,7 +3,7 @@
 
 use disky_core::recycle::{self, Item};
 use disky_core::{insights, units, volumes};
-use slint::ComponentHandle;
+use slint::{ComponentHandle, SharedString};
 
 use crate::{App, AppWindow, BinRow, admin, colors, model, now_unix, with_app};
 
@@ -36,6 +36,10 @@ pub fn refresh(ui: &AppWindow, a: &mut App) {
 /// Re-reads the Recycle Bin for the sidebar's size badge only.
 pub fn badge(ui: &AppWindow, a: &mut App) {
     if a.page == PAGE {
+        return;
+    }
+    if !a.cfg.bin_badge {
+        ui.set_bin_badge(SharedString::new());
         return;
     }
     a.bin = admin::current_user_sid()

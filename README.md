@@ -75,6 +75,18 @@ memory than a browser tab.
 - **Delete permanently** and **Empty Recycle Bin** free the space for good, after a confirmation that says so.
 - Disky runs as administrator, but it only ever shows and touches **your own** deleted files, never other users'.
 
+### Settings
+Everything Disky does can be tuned, in eleven sections with a search box that finds any setting. Changes are saved as you make them to `%LOCALAPPDATA%\Disky\settings.ini`, a plain text file you can also edit by hand.
+- **General:** which drive and page to open at start, whether to scan straight away, and whether to remember the sidebar and cards layout.
+- **Scanning:** read NTFS drives directly or always walk folders; keep scan results in a memory-mapped file or in RAM, and in which folder; the number of worker threads.
+- **Disk Map:** colour mode and depth at start, the most tiles, the smallest tile, tile gap and padding, table rows, search length and results.
+- **Files & deleting:** how many files to list, Windows files shown or hidden, Forgotten Files defaults, **protected folders** that nothing in Disky will ever delete from, delete to the Recycle Bin or permanently, and whether to ask first.
+- **Duplicates:** minimum size, which copy "Select extra copies" keeps (oldest, newest, shortest or longest path), files read at once, sets listed.
+- **Junk Sweeper:** turn each rule set on or off, tick recommended, everything or nothing after a scan, skip recently changed files, hide items, and **write your own rules** in Winapp2's `folder|files|flags` form.
+- **History:** record or not, scans kept, folder depth and minimum size recorded, chart length, smallest change listed, and clearing it per drive or entirely.
+- **Appearance:** size units (Windows KB, IEC KiB, or SI kB like drive makers use) and interface size.
+- **Advanced & tools:** open or reload the settings file, save a copy to the desktop, open Disky's data and scan folders, free unused memory, restart, reset everything, and live diagnostics (memory, scan data, threads).
+
 ### Room for the map
 - **Collapsible sidebar** that shrinks to a slim strip of icons.
 - **Hideable summary cards** for used space, free space, file count and scan time.
@@ -240,6 +252,7 @@ in any browser. The app recreates it in Slint, with a few principles:
 - [x] **Junk Sweeper**: caches, temp files, logs and crash dumps from Windows and thousands of programs
 - [x] **History**: what grew, and when
 - [x] **Recycle Bin**: see, restore or permanently delete what you've deleted
+- [x] **Settings**: every limit, default and safety option, with protected folders and your own junk rules
 - [ ] Dark theme
 - [ ] Live updates from the NTFS change journal, without rescanning
 

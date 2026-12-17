@@ -13,7 +13,9 @@ use windows_sys::Win32::UI::Shell::{
 /// Returns, for each path, whether it was moved. A path that no longer
 /// exists is left out (Windows cancels the whole batch if one is missing)
 /// and reported as not moved.
-pub fn recycle(paths: &[String]) -> Vec<bool> {
+/// With `permanent` the files are deleted for good instead (Settings >
+/// Files & deleting > Delete permanently).
+pub fn remove(paths: &[String], permanent: bool) -> Vec<bool> {
     let existing: Vec<&String> = paths.iter().filter(|p| Path::new(p).exists()).collect();
     if existing.is_empty() {
         return vec![false; paths.len()];
@@ -30,7 +32,11 @@ pub fn recycle(paths: &[String]) -> Vec<bool> {
         wFunc: FO_DELETE,
         pFrom: from.as_ptr(),
         pTo: std::ptr::null(),
-        fFlags: (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_WANTNUKEWARNING) as u16,
+        fFlags: if permanent {
+            FOF_NOCONFIRMATION as u16
+        } else {
+            (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_WANTNUKEWARNING) as u16
+        },
         fAnyOperationsAborted: 0,
         hNameMappings: std::ptr::null_mut(),
         lpszProgressTitle: std::ptr::null(),
