@@ -73,6 +73,8 @@ The workspace has two crates.
 
 **Duplicates and History.** `disky-core/src/dupes.rs` matches files by length, then by start and end fingerprint, then by full BLAKE3 hash. It uses a 4-thread rayon pool and recognises hard links by NTFS file ID. The app side is `src/dupes_page.rs`: a background thread with a cancel flag, and `deletable()` guarantees one copy of each group survives. `disky-core/src/history.rs` saves and compares per-drive text snapshots of folders three levels deep and 10 MB or larger, in `%LOCALAPPDATA%\Disky\history\<letter>.txt`. `src/history_page.rs` records one after every scan and reloads the file each time the page is shown, so no history stays in memory. Sidebar page numbers are: 0 map, 1 largest, 2 forgotten, 3 duplicates, 4 history.
 
+**Recycle Bin (page 7).** `disky-core/src/recycle.rs` reads `X:\$Recycle.Bin\<SID>\$I*` records directly. It handles both the v1 and v2 formats, restores by renaming the matching `$R*` item back to its original path, and purges by deleting it. `src/recycle_page.rs` lists only the current user's SID (from `admin::current_user_sid()`; never other users' bins), and empties the bin with `SHEmptyRecycleBinW`. The shared confirm dialog dispatches on `a.page`, and `confirm-button` sets its button text. Selections on this page are positions in the list, so they're cleared whenever it reloads.
+
 **`src/colors.rs`** holds the colour families, one per top-level folder, plus the heat, age and kind palettes. Every leaf colour must keep WCAG AA contrast (4.5:1) with white text.
 
 ### Memory decisions not to undo

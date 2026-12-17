@@ -6,6 +6,7 @@ mod colors;
 mod dupes_page;
 mod files;
 mod history_page;
+mod recycle_page;
 mod trash;
 
 use std::cell::RefCell;
@@ -72,6 +73,9 @@ struct App {
     dupes: dupes_page::Dupes,
     /// The scan History compares the latest with (its time), if one was chosen.
     hist_base: Option<i64>,
+    /// The Recycle Bin page's items, largest first.
+    bin: Vec<disky_core::recycle::Item>,
+    bin_action: recycle_page::Action,
 }
 
 impl App {
@@ -110,6 +114,8 @@ impl App {
                 ..Default::default()
             },
             hist_base: None,
+            bin: Vec::new(),
+            bin_action: recycle_page::Action::None,
         }
     }
 }
@@ -156,12 +162,15 @@ fn main() -> Result<(), slint::PlatformError> {
             .unwrap_or(0);
         refresh_volumes(&ui, a);
         refresh_view(&ui, a);
+        // Fills in the sidebar's Recycle Bin size.
+        recycle_page::badge(&ui, a);
     });
 
     wire_callbacks(&ui);
     files::wire(&ui);
     dupes_page::wire(&ui);
     history_page::wire(&ui);
+    recycle_page::wire(&ui);
 
     // Lay the map out again whenever its area changes size.
     let resize_timer = Timer::default();

@@ -231,6 +231,8 @@ pub fn wire(ui: &AppWindow) {
                 crate::dupes_page::push(&ui, a);
             } else if p == crate::history_page::PAGE {
                 crate::history_page::refresh(&ui, a);
+            } else if p == crate::recycle_page::PAGE {
+                crate::recycle_page::refresh(&ui, a);
             }
         });
     });
@@ -323,6 +325,7 @@ pub fn wire(ui: &AppWindow) {
                 .into(),
             );
             ui.set_confirm_text(text.into());
+            ui.set_confirm_button("Move to Recycle Bin".into());
             ui.set_confirm_open(true);
         });
     });
@@ -334,6 +337,10 @@ pub fn wire(ui: &AppWindow) {
     ui.on_confirm_delete(move || {
         let ui = w.unwrap();
         ui.set_confirm_open(false);
+        if with_app(|a| a.page) == crate::recycle_page::PAGE {
+            crate::recycle_page::confirmed(&ui);
+            return;
+        }
         let job = with_app(|a| {
             let t = a.tree.as_ref()?;
             if a.checked.is_empty() || a.deleting {
@@ -432,6 +439,7 @@ fn finish_delete(ui: &AppWindow, a: &mut App, ids: &[u32], gone: &[bool]) {
         .unwrap_or(0);
     crate::refresh_volumes(ui, a);
     crate::refresh_header(ui, a);
+    crate::recycle_page::badge(ui, a);
     if a.page == crate::dupes_page::PAGE {
         crate::dupes_page::push(ui, a);
     } else {

@@ -62,6 +62,12 @@ memory than a browser tab.
 - A chart shows how much used space changed at each scan. Click any scan to compare it with the latest.
 - The list shows the folders that grew or shrank, pointing at the folder that actually changed rather than all its parents. Double-click one to open it on the Disk Map.
 
+### Recycle Bin
+- Everything you've deleted, on every drive, largest first, with where it came from and when. The sidebar shows how much space it takes.
+- **Restore** puts items back where they came from, recreating the folder if needed. If something else now has that name, the item comes back as "name (restored)".
+- **Delete permanently** and **Empty Recycle Bin** free the space for good, after a confirmation that says so.
+- Disky runs as administrator, but it only ever shows and touches **your own** deleted files, never other users'.
+
 ### Room for the map
 - **Collapsible sidebar** that shrinks to a slim strip of icons.
 - **Hideable summary cards** for used space, free space, file count and scan time.
@@ -201,6 +207,7 @@ in any browser. The app recreates it in Slint, with a few principles:
 - [ ] **Junk Sweeper**: temp files, caches, logs, Windows Update leftovers, `node_modules`, with previews and Recycle Bin safety
 - [ ] **Move to Another Disk**: move big folders and leave a link so apps keep working
 - [x] **History**: what grew, and when
+- [x] **Recycle Bin**: see, restore or permanently delete what you've deleted
 - [ ] Dark theme
 - [ ] Live updates from the NTFS change journal, without rescanning
 

@@ -14,6 +14,8 @@ pub mod dupes;
 #[cfg(windows)]
 pub mod mft;
 #[cfg(windows)]
+pub mod recycle;
+#[cfg(windows)]
 pub mod volumes;
 
 pub use tree::{NONE, ROOT, Tree};

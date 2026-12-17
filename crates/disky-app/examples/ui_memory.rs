@@ -93,6 +93,70 @@ fn main() -> Result<(), slint::PlatformError> {
             ui.set_confirm_open(true);
         }
     }
+    if has("bin") {
+        let c = |v: u32| Color::from_rgb_u8((v >> 16) as u8, (v >> 8) as u8, v as u8);
+        let rows: Vec<BinRow> = [
+            (
+                "ubuntu-22.04-desktop.iso",
+                r"C:\Users\me\Downloads",
+                "4.69 GB",
+                "2 days ago",
+                0xB45309,
+                false,
+                true,
+            ),
+            (
+                "Old project",
+                r"C:\Users\me\Documents",
+                "815 MB",
+                "1 week ago",
+                0,
+                true,
+                true,
+            ),
+            (
+                "holiday-2021.mp4",
+                r"D:\Videos",
+                "2.10 GB",
+                "3 weeks ago",
+                0x7C3AED,
+                false,
+                false,
+            ),
+            (
+                "notes.txt",
+                r"C:\Users\me\Desktop",
+                "4.00 KB",
+                "1 month ago",
+                0x2563EB,
+                false,
+                false,
+            ),
+        ]
+        .iter()
+        .enumerate()
+        .map(|(i, (n, f, s, d, col, dir, ch))| BinRow {
+            index: i as i32,
+            name: (*n).into(),
+            folder: (*f).into(),
+            size: (*s).into(),
+            deleted: (*d).into(),
+            dot: c(*col),
+            dir: *dir,
+            checked: *ch,
+        })
+        .collect();
+        ui.set_bin_rows(ModelRc::new(VecModel::from(rows)));
+        ui.set_bin_sub(
+            "51 items · 3.02 GB on 2 drives · only your own deleted files are shown".into(),
+        );
+        ui.set_bin_badge("3.02 GB".into());
+        ui.set_bin_count(51);
+        ui.set_files_selection("2 selected · 5.49 GB".into());
+        ui.set_files_any_checked(true);
+        ui.set_files_note("Restored 3 items to where they came from.".into());
+        ui.set_page(7);
+    }
     if has("dupes") {
         let c = |v: u32| Color::from_rgb_u8((v >> 16) as u8, (v >> 8) as u8, v as u8);
         let mut rows = Vec::new();
