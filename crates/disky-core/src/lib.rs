@@ -12,6 +12,8 @@ pub mod walk;
 #[cfg(windows)]
 pub mod dupes;
 #[cfg(windows)]
+pub mod junk;
+#[cfg(windows)]
 pub mod mft;
 #[cfg(windows)]
 pub mod recycle;

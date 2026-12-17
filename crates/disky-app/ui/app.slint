@@ -111,6 +111,25 @@ export struct BinRow {
     checked: bool,
 }
 
+export struct JunkRow {
+    // A group title, or an item in it.
+    header: bool,
+    // The rule's number, or the group's.
+    id: int,
+    name: string,
+    // Why an item isn't ticked by default, or a group's item count.
+    note: string,
+    // The note is a warning.
+    warn: bool,
+    place: string,
+    files: string,
+    size: string,
+    checked: bool,
+    // Some but not all of a group's items are ticked.
+    partial: bool,
+    collapsed: bool,
+}
+
 export struct LegendItem {
     name: string,
     swatch: color,
@@ -139,6 +158,8 @@ global Icons {
     out property <string> lock: "M7 11 V8 A5 5 0 0 1 17 8 V11 M5 11 H19 V21 H5 Z";
     out property <string> folder: "M3 7 A2 2 0 0 1 5 5 H9 L11 7 H19 A2 2 0 0 1 21 9 V18 A2 2 0 0 1 19 20 H5 A2 2 0 0 1 3 18 Z";
     out property <string> shrink: "M4 14 H10 V20 M20 10 H14 V4 M14 10 L21 3 M3 21 L10 14";
+    out property <string> chevron-down: "M6 9 L12 15 L18 9";
+    out property <string> chevron-right: "M9 6 L15 12 L9 18";
 }
 
 component Icon inherits Path {
@@ -570,12 +591,14 @@ component BucketRow inherits Rectangle {
 
 component CheckBox inherits Rectangle {
     in property <bool> checked;
+    // Some of what it stands for is ticked: shows a dash.
+    in property <bool> partial;
     callback clicked;
     width: 16px;
     height: 16px;
     border-radius: 4px;
-    background: checked ? #6D4AFF : #FFFFFF;
-    border-width: checked ? 0px : 1.5px;
+    background: checked || partial ? #6D4AFF : #FFFFFF;
+    border-width: checked || partial ? 0px : 1.5px;
     border-color: ta.has-hover ? #6D4AFF : #0F172A40;
     accessible-role: checkbox;
     accessible-checked: checked;
@@ -594,6 +617,14 @@ component CheckBox inherits Rectangle {
         stroke: #FFFFFF;
         stroke-width: 2.6px;
         fill: transparent;
+    }
+    if !root.checked && root.partial : Rectangle {
+        x: 4px;
+        y: 7px;
+        width: 8px;
+        height: 2px;
+        border-radius: 1px;
+        background: #FFFFFF;
     }
 }
 
@@ -675,6 +706,92 @@ component FileRowItem inherits Rectangle {
             min-width: 0px;
             preferred-width: 0px;
         }
+    }
+    Rectangle {
+        x: 0;
+        y: parent.height - 1px;
+        width: parent.width;
+        height: 1px;
+        background: #0F172A0D;
+    }
+}
+
+// A Junk Sweeper group title (click to fold it), or one item in it (click to
+// tick it, double-click to open its folder).
+component JunkRowItem inherits Rectangle {
+    in property <JunkRow> entry;
+    callback toggled;
+    callback folded;
+    callback opened;
+    height: entry.header ? 34px : 30px;
+    background: entry.header ? #F7F8FB : (entry.checked ? #F1EDFF : (ta.has-hover ? #FAFAFC : transparent));
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            if (root.entry.header) {
+                root.folded();
+            } else {
+                root.toggled();
+            }
+        }
+        double-clicked => {
+            if (!root.entry.header) {
+                root.opened();
+            }
+        }
+    }
+    HorizontalLayout {
+        padding-left: root.entry.header ? 10px : 32px;
+        padding-right: 10px;
+        spacing: 10px;
+        if root.entry.header : VerticalLayout {
+            alignment: center;
+            width: 12px;
+            Icon {
+                commands: root.entry.collapsed ? Icons.chevron-right : Icons.chevron-down;
+                width: 12px;
+                height: 12px;
+                stroke-width: 2.2px;
+                tint: #5B6472;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            width: 16px;
+            CheckBox {
+                checked: root.entry.checked;
+                partial: root.entry.partial;
+                accessible-label: "Select " + root.entry.name;
+                clicked => { root.toggled(); }
+            }
+        }
+        HorizontalLayout {
+            horizontal-stretch: 40;
+            min-width: 0px;
+            preferred-width: 0px;
+            spacing: 8px;
+            Text {
+                text: root.entry.name;
+                font-size: root.entry.header ? 12px : 12px;
+                font-weight: root.entry.header ? 700 : 500;
+                color: #1A1F2B;
+                vertical-alignment: center;
+                overflow: elide;
+                min-width: 0px;
+            }
+            Text {
+                text: root.entry.note;
+                font-size: 11px;
+                color: root.entry.warn ? #B45309 : #6B7280;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 1;
+                min-width: 0px;
+            }
+        }
+        Text { text: root.entry.place; vertical-alignment: center; font-size: 11px; color: #6B7280; overflow: elide; horizontal-stretch: 36; min-width: 0px; preferred-width: 0px; }
+        Text { text: root.entry.files; horizontal-alignment: right; vertical-alignment: center; font-size: 11px; color: #5B6472; horizontal-stretch: 9; min-width: 0px; preferred-width: 0px; }
+        Text { text: root.entry.size; horizontal-alignment: right; vertical-alignment: center; font-size: 12px; font-weight: 600; color: #1A1F2B; horizontal-stretch: 10; min-width: 0px; preferred-width: 0px; }
     }
     Rectangle {
         x: 0;
@@ -951,6 +1068,17 @@ export component AppWindow inherits Window {
     in property <string> bin-sub;
     in property <string> bin-badge;
     in property <int> bin-count;
+    // Junk Sweeper page.
+    in property <[JunkRow]> junk-rows;
+    in property <string> junk-sub;
+    in property <bool> junk-running;
+    in property <bool> junk-scanned;
+    in property <float> junk-progress;
+    in property <string> junk-progress-text;
+    in property <string> junk-selection;
+    in property <bool> junk-any;
+    in property <bool> junk-all;
+    in property <string> junk-clean-text: "Clean";
     // Duplicates page.
     in property <[DupRow]> dup-rows;
     in property <string> dup-sub;
@@ -1022,6 +1150,15 @@ export component AppWindow inherits Window {
     callback bin-restore();
     callback bin-delete();
     callback bin-empty();
+    callback junk-scan();
+    callback junk-cancel();
+    callback junk-toggled(int);
+    callback junk-group-toggled(int);
+    callback junk-group-folded(int);
+    callback junk-check-all(bool);
+    callback junk-recommended();
+    callback junk-clean();
+    callback junk-open(int);
 
     changed page => { root.page-changed(self.page); }
 
@@ -1057,7 +1194,7 @@ export component AppWindow inherits Window {
                 root.cancel-delete();
                 return accept;
             }
-            if ((root.page >= 1 && root.page <= 4) || root.page == 7) {
+            if ((root.page >= 1 && root.page <= 5) || root.page == 7) {
                 return reject;
             }
             if (event.text == Key.Escape && root.map-full) {
@@ -1486,7 +1623,7 @@ export component AppWindow inherits Window {
                     }
 
                     // Pages that are not built yet.
-                    if root.page > 4 && root.page != 7 && !root.map-full : Rectangle {
+                    if root.page > 5 && root.page != 7 && !root.map-full : Rectangle {
                         background: #FFFFFF;
                         border-radius: 10px;
                         border-width: 1px;
@@ -2111,6 +2248,190 @@ export component AppWindow inherits Window {
             }
 
             // ── Recycle Bin ─────────────────────────────────────────
+            // ── Junk Sweeper ────────────────────────────────────────
+            if root.page == 5 : Rectangle {
+                background: #F6F7FB;
+                TouchArea { }
+                VerticalLayout {
+                    padding: 12px;
+                    padding-top: 10px;
+                    spacing: 8px;
+
+                    HorizontalLayout {
+                        spacing: 8px;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 2px;
+                            Text { text: "Junk Sweeper"; font-size: 18px; font-weight: 700; color: #111827; }
+                            Text { text: root.junk-sub; font-size: 12px; color: #5B6472; overflow: elide; }
+                        }
+                        if !root.junk-running : VerticalLayout {
+                            alignment: center;
+                            ToolButton {
+                                icon: Icons.refresh;
+                                text: "Scan again";
+                                enabled: root.junk-scanned;
+                                clicked => { root.junk-scan(); }
+                            }
+                        }
+                    }
+
+                    if root.junk-running : HorizontalLayout {
+                        spacing: 10px;
+                        height: 28px;
+                        Text { text: root.junk-progress-text; font-size: 12px; color: #3D4554; vertical-alignment: center; }
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: 220px;
+                                height: 6px;
+                                border-radius: 3px;
+                                background: #0F172A14;
+                                Rectangle {
+                                    x: 0;
+                                    width: parent.width * root.junk-progress;
+                                    height: parent.height;
+                                    border-radius: 3px;
+                                    background: #6D4AFF;
+                                }
+                            }
+                        }
+                        Text { text: Math.round(root.junk-progress * 100) + "%"; font-size: 11px; color: #5B6472; vertical-alignment: center; }
+                        ToolButton {
+                            text: "Stop";
+                            clicked => { root.junk-cancel(); }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
+
+                    if root.files-note != "" : Rectangle {
+                        border-radius: 8px;
+                        background: #EEF4FF;
+                        border-width: 1px;
+                        border-color: #C7D8FA;
+                        HorizontalLayout {
+                            padding: 7px;
+                            padding-left: 10px;
+                            Text { text: root.files-note; font-size: 12px; color: #1E3A8A; wrap: word-wrap; horizontal-stretch: 1; }
+                        }
+                    }
+
+                    Rectangle {
+                        vertical-stretch: 1;
+                        background: #FFFFFF;
+                        border-radius: 10px;
+                        border-width: 1px;
+                        border-color: #0F172A14;
+                        clip: true;
+                        VerticalLayout {
+                            Rectangle {
+                                height: 30px;
+                                HorizontalLayout {
+                                    padding-left: 32px;
+                                    padding-right: 22px;
+                                    spacing: 10px;
+                                    VerticalLayout {
+                                        alignment: center;
+                                        width: 16px;
+                                        CheckBox {
+                                            checked: root.junk-all;
+                                            partial: root.junk-any && !root.junk-all;
+                                            accessible-label: "Select all";
+                                            clicked => { root.junk-check-all(!root.junk-all); }
+                                        }
+                                    }
+                                    HeaderCell { text: "ITEM"; horizontal-stretch: 40; }
+                                    HeaderCell { text: "WHERE MOST OF IT IS"; horizontal-stretch: 36; }
+                                    HeaderCell { text: "FILES"; horizontal-stretch: 9; horizontal-alignment: right; }
+                                    HeaderCell { text: "SIZE ▾"; horizontal-stretch: 10; horizontal-alignment: right; }
+                                }
+                                Rectangle {
+                                    x: 0;
+                                    y: parent.height - 1px;
+                                    width: parent.width;
+                                    height: 1px;
+                                    background: #0F172A14;
+                                }
+                            }
+                            ListView {
+                                vertical-stretch: 1;
+                                for r in root.junk-rows : JunkRowItem {
+                                    entry: r;
+                                    toggled => {
+                                        if (r.header) {
+                                            root.junk-group-toggled(r.id);
+                                        } else {
+                                            root.junk-toggled(r.id);
+                                        }
+                                    }
+                                    folded => { root.junk-group-folded(r.id); }
+                                    opened => { root.junk-open(r.id); }
+                                }
+                            }
+                        }
+                        if root.junk-rows.length == 0 : Text {
+                            y: 30px;
+                            width: parent.width;
+                            height: parent.height - 30px;
+                            text: root.junk-running ? "Looking for junk…" : (root.junk-scanned ? "No junk found. Your PC is clean." : "");
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            font-size: 13px;
+                            color: #6B7280;
+                        }
+                    }
+
+                    Rectangle {
+                        height: 44px;
+                        background: #FFFFFF;
+                        border-radius: 10px;
+                        border-width: 1px;
+                        border-color: #0F172A14;
+                        HorizontalLayout {
+                            padding-left: 12px;
+                            padding-right: 8px;
+                            spacing: 10px;
+                            Text {
+                                text: root.junk-selection;
+                                font-size: 12px;
+                                font-weight: root.junk-any ? 600 : 400;
+                                color: #1A1F2B;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                horizontal-stretch: 1;
+                                min-width: 0px;
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                ToolButton {
+                                    text: "Select recommended";
+                                    enabled: root.junk-scanned && !root.junk-running;
+                                    clicked => { root.junk-recommended(); }
+                                }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                ToolButton {
+                                    text: "Clear";
+                                    enabled: root.junk-any && !root.junk-running;
+                                    clicked => { root.junk-check-all(false); }
+                                }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                PrimaryButton {
+                                    danger: true;
+                                    icon: Icons.sparkle;
+                                    text: root.junk-clean-text;
+                                    enabled: root.junk-any && !root.junk-running;
+                                    clicked => { root.junk-clean(); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             if root.page == 7 : Rectangle {
                 background: #F6F7FB;
                 TouchArea { }

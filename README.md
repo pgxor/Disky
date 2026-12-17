@@ -62,6 +62,13 @@ memory than a browser tab.
 - A chart shows how much used space changed at each scan. Click any scan to compare it with the latest.
 - The list shows the folders that grew or shrank, pointing at the folder that actually changed rather than all its parents. Double-click one to open it on the Disk Map.
 
+### Junk Sweeper
+- Finds caches, temporary files, logs, crash dumps and update leftovers from Windows and **thousands of programs** (more than 3,900 cleaning rules), using the community [Winapp2](https://github.com/MoscaDotTo/Winapp2) list, [BleachBit](https://github.com/bleachbit/bleachbit)'s Windows cleaners and Disky's own Windows rules.
+- Only programs that are actually installed are checked, and the list shows the size, file count and folder for each item, grouped into Windows, web browsers, applications, games and so on.
+- **Safe by default:** caches, temp files and logs are ticked. Items that remove things you might want (cookies, history, saved sessions, settings, event logs, installer caches) are listed but never ticked for you, and rules that come with a warning show it.
+- Disky never follows junctions or symbolic links, never touches cloud placeholder files, skips files that programs have open, and refuses any rule that would sweep a whole top-level folder such as a drive, Windows, Program Files or your Documents.
+- Pure clean-up: no registry "cleaning", no shredding and no free-space wiping. Junk is deleted normally, so the space comes back straight away.
+
 ### Recycle Bin
 - Everything you've deleted, on every drive, largest first, with where it came from and when. The sidebar shows how much space it takes.
 - **Restore** puts items back where they came from, recreating the folder if needed. If something else now has that name, the item comes back as "name (restored)".
@@ -170,12 +177,16 @@ disky/
 │  │  ├─ src/mapped.rs   Memory-mapped, self-deleting temp file
 │  │  ├─ src/treemap.rs  Squarified treemap layout
 │  │  ├─ src/volumes.rs  Drive list, sizes and file systems
-│  │  └─ examples/scan.rs  Command-line scan and memory report
+│  │  ├─ src/junk.rs     Junk Sweeper rules engine (winapp2.ini format)
+│  │  ├─ rules/          windows.ini, bleachbit.ini and winapp2.ini
+│  │  ├─ examples/scan.rs  Command-line scan and memory report
+│  │  └─ examples/junk.rs  What the Junk Sweeper would clean (deletes nothing)
 │  └─ disky-app/         The Windows app
 │     ├─ ui/app.slint    The whole interface, in Slint
 │     ├─ src/main.rs     Connects the UI to the engine
 │     ├─ src/colors.rs   Colour families and colour modes
 │     └─ build.rs        Compiles the UI and embeds the admin manifest
+├─ tools/import_bleachbit.py   Converts BleachBit's cleaners to rules/bleachbit.ini
 └─ docs/
    ├─ screenshots/
    └─ design/disk-map-design.html   The original HTML design mock-up
@@ -204,7 +215,7 @@ in any browser. The app recreates it in Slint, with a few principles:
 - [x] Collapsible sidebar, hideable cards, full map mode
 - [x] **Largest Files** and **Forgotten Files**, with Recycle Bin clean-up
 - [x] **Duplicates**: identical files found by content, with safe clean-up
-- [ ] **Junk Sweeper**: temp files, caches, logs, Windows Update leftovers, `node_modules`, with previews and Recycle Bin safety
+- [x] **Junk Sweeper**: caches, temp files, logs and crash dumps from Windows and thousands of programs
 - [ ] **Move to Another Disk**: move big folders and leave a link so apps keep working
 - [x] **History**: what grew, and when
 - [x] **Recycle Bin**: see, restore or permanently delete what you've deleted
@@ -250,3 +261,10 @@ Disky is free software, released under the
 Built with [Slint](https://slint.dev) (used under the GPLv3),
 [rayon](https://github.com/rayon-rs/rayon), [BLAKE3](https://github.com/BLAKE3-team/BLAKE3) and
 [windows-sys](https://github.com/microsoft/windows-rs).
+
+The Junk Sweeper's rules come from two community projects:
+
+- `crates/disky-core/rules/winapp2.ini` is [Winapp2.ini](https://github.com/MoscaDotTo/Winapp2) by the Winapp2 project and its contributors, used unchanged under the [Creative Commons Attribution-ShareAlike 4.0](crates/disky-core/rules/WINAPP2-LICENSE.md) licence.
+- `crates/disky-core/rules/bleachbit.ini` is converted from [BleachBit](https://github.com/bleachbit/bleachbit)'s cleaner definitions, Copyright (c) 2008-2026 Andrew Ziem, under the GNU GPL v3 or later.
+
+To update them, replace `winapp2.ini` with the latest `Non-CCleaner/Winapp2.ini` from the Winapp2 repository, or run `python tools/import_bleachbit.py <bleachbit>/cleaners crates/disky-core/rules/bleachbit.ini`.

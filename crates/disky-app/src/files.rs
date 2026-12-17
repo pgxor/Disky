@@ -233,8 +233,13 @@ pub fn wire(ui: &AppWindow) {
                 crate::history_page::refresh(&ui, a);
             } else if p == crate::recycle_page::PAGE {
                 crate::recycle_page::refresh(&ui, a);
+            } else if p == crate::junk_page::PAGE {
+                crate::junk_page::push(&ui, a);
             }
         });
+        if p == crate::junk_page::PAGE {
+            crate::junk_page::first_scan(&ui);
+        }
     });
 
     let w = ui.as_weak();
@@ -337,8 +342,13 @@ pub fn wire(ui: &AppWindow) {
     ui.on_confirm_delete(move || {
         let ui = w.unwrap();
         ui.set_confirm_open(false);
-        if with_app(|a| a.page) == crate::recycle_page::PAGE {
+        let page = with_app(|a| a.page);
+        if page == crate::recycle_page::PAGE {
             crate::recycle_page::confirmed(&ui);
+            return;
+        }
+        if page == crate::junk_page::PAGE {
+            crate::junk_page::confirmed(&ui);
             return;
         }
         let job = with_app(|a| {

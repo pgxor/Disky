@@ -2,6 +2,8 @@
 //! measure the UI's own memory and to check the layout.
 //! Arguments: `collapsed`, `nocards`, `full` set the layout toggles.
 //! Examples don't get the administrator manifest, so this runs unelevated.
+//! `shot=<file.bmp>` draws one frame off screen into a 1600x1000 bitmap and
+//! exits, which works even when the desktop is locked.
 
 use slint::{Color, ModelRc, VecModel};
 
@@ -10,6 +12,20 @@ slint::include_modules!();
 fn main() -> Result<(), slint::PlatformError> {
     let args: Vec<String> = std::env::args().collect();
     let has = |s: &str| args.iter().any(|a| a == s);
+    let shot = args
+        .iter()
+        .find_map(|a| a.strip_prefix("shot="))
+        .map(String::from);
+    let offscreen = if shot.is_some() {
+        use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
+        let w = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        w.set_size(slint::PhysicalSize::new(W, H));
+        slint::platform::set_platform(Box::new(Offscreen(w.clone())))
+            .map_err(|e| slint::PlatformError::Other(e.to_string()))?;
+        Some(w)
+    } else {
+        None
+    };
     let ui = AppWindow::new()?;
     ui.set_sidebar_collapsed(has("collapsed"));
     ui.set_cards_hidden(has("nocards"));
@@ -156,6 +172,183 @@ fn main() -> Result<(), slint::PlatformError> {
         ui.set_files_any_checked(true);
         ui.set_files_note("Restored 3 items to where they came from.".into());
         ui.set_page(7);
+    }
+    if has("junk") {
+        let personal = "May remove personal data, settings or files needed later";
+        let rows: Vec<JunkRow> = [
+            (
+                true, 0, "Windows", "6 items", false, "", "3,177", "2.22 GB", false, true, false,
+            ),
+            (
+                false,
+                1,
+                "Temporary files (yours)",
+                "",
+                false,
+                r"C:\Users\me\AppData\Local\Temp",
+                "977",
+                "493 MB",
+                true,
+                false,
+                false,
+            ),
+            (
+                false,
+                2,
+                "Windows log files",
+                "",
+                false,
+                r"C:\Windows\Logs\CBS",
+                "23",
+                "406 MB",
+                true,
+                false,
+                false,
+            ),
+            (
+                false,
+                3,
+                "Windows Event Logs",
+                personal,
+                false,
+                r"C:\Windows\System32\winevt\Logs",
+                "674",
+                "293 MB",
+                false,
+                false,
+                false,
+            ),
+            (
+                false,
+                4,
+                "Windows Update download cache",
+                "Updates that are downloaded but not yet installed will be downloaded again.",
+                true,
+                r"C:\Windows\SoftwareDistribution\Download",
+                "656",
+                "90.0 MB",
+                true,
+                false,
+                false,
+            ),
+            (
+                false,
+                5,
+                "Thumbnail cache",
+                "",
+                false,
+                r"C:\Users\me\AppData\Local\Microsoft\Windows\Explorer",
+                "30",
+                "25.3 MB",
+                true,
+                false,
+                false,
+            ),
+            (
+                true,
+                1,
+                "Web browsers",
+                "5 items",
+                false,
+                "",
+                "19,327",
+                "2.51 GB",
+                false,
+                true,
+                false,
+            ),
+            (
+                false,
+                6,
+                "Google Chrome: Cache",
+                "",
+                false,
+                r"C:\Users\me\AppData\Local\Google\Chrome\User Data\Default\Cache",
+                "14,825",
+                "1.78 GB",
+                true,
+                false,
+                false,
+            ),
+            (
+                false,
+                7,
+                "Google Chrome: Site data",
+                personal,
+                false,
+                r"C:\Users\me\AppData\Local\Google\Chrome\User Data\Default\File System",
+                "5,412",
+                "317 MB",
+                false,
+                false,
+                false,
+            ),
+            (
+                false,
+                8,
+                "Microsoft Edge: Cache",
+                "",
+                false,
+                r"C:\Users\me\AppData\Local\Microsoft\Edge\User Data\Default\Cache",
+                "2,079",
+                "292 MB",
+                true,
+                false,
+                false,
+            ),
+            (
+                true,
+                5,
+                "Applications",
+                "4 items",
+                false,
+                "",
+                "1,288",
+                "1.50 GB",
+                true,
+                false,
+                false,
+            ),
+            (
+                true,
+                7,
+                "Developer tools",
+                "1 item",
+                false,
+                "",
+                "38,480",
+                "2.90 GB",
+                false,
+                false,
+                true,
+            ),
+        ]
+        .into_iter()
+        .map(
+            |(header, id, name, note, warn, place, files, size, checked, partial, collapsed)| {
+                JunkRow {
+                    header,
+                    id,
+                    name: name.into(),
+                    note: note.into(),
+                    warn,
+                    place: place.into(),
+                    files: files.into(),
+                    size: size.into(),
+                    checked,
+                    partial,
+                    collapsed,
+                }
+            },
+        )
+        .collect();
+        ui.set_junk_rows(ModelRc::new(VecModel::from(rows)));
+        ui.set_junk_scanned(true);
+        ui.set_junk_sub("9.40 GB in 126 items from Windows and 361 installed programs. Ticked items are safe to remove; the others hold things you may want, such as cookies, history or settings.".into());
+        ui.set_junk_selection("98 of 126 items selected · 5.95 GB in 21,450 files".into());
+        ui.set_junk_any(true);
+        ui.set_junk_clean_text("Clean 5.95 GB".into());
+        ui.set_page(5);
     }
     if has("dupes") {
         let c = |v: u32| Color::from_rgb_u8((v >> 16) as u8, (v >> 8) as u8, v as u8);
@@ -419,6 +612,21 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     });
 
+    if let (Some(win), Some(path)) = (offscreen, shot) {
+        ui.show()?;
+        let mut buf = vec![slint::Rgb8Pixel::default(); (W * H) as usize];
+        // The first frame lays the window out; the later ones draw the result.
+        for _ in 0..3 {
+            slint::platform::update_timers_and_animations();
+            win.request_redraw();
+            win.draw_if_needed(|r| {
+                r.render(&mut buf, W as usize);
+            });
+        }
+        write_bmp(&path, &buf).map_err(|e| slint::PlatformError::Other(e.to_string()))?;
+        return Ok(());
+    }
+
     slint::Timer::single_shot(std::time::Duration::from_secs(6), move || {
         if let Some(ui) = w.upgrade() {
             let _ = ui.hide();
@@ -426,4 +634,42 @@ fn main() -> Result<(), slint::PlatformError> {
         let _ = slint::quit_event_loop();
     });
     ui.run()
+}
+
+const W: u32 = 1600;
+const H: u32 = 1000;
+
+struct Offscreen(std::rc::Rc<slint::platform::software_renderer::MinimalSoftwareWindow>);
+
+impl slint::platform::Platform for Offscreen {
+    fn create_window_adapter(
+        &self,
+    ) -> Result<std::rc::Rc<dyn slint::platform::WindowAdapter>, slint::PlatformError> {
+        Ok(self.0.clone())
+    }
+}
+
+/// A 24-bit bottom-up BMP.
+fn write_bmp(path: &str, px: &[slint::Rgb8Pixel]) -> std::io::Result<()> {
+    let row = (W * 3).div_ceil(4) * 4;
+    let size = 54 + row * H;
+    let mut out = Vec::with_capacity(size as usize);
+    out.extend_from_slice(b"BM");
+    out.extend_from_slice(&size.to_le_bytes());
+    out.extend_from_slice(&0u32.to_le_bytes());
+    out.extend_from_slice(&54u32.to_le_bytes());
+    out.extend_from_slice(&40u32.to_le_bytes());
+    out.extend_from_slice(&(W as i32).to_le_bytes());
+    out.extend_from_slice(&(H as i32).to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&24u16.to_le_bytes());
+    out.extend_from_slice(&[0u8; 24]);
+    for y in (0..H).rev() {
+        let start = out.len();
+        for p in &px[(y * W) as usize..((y + 1) * W) as usize] {
+            out.extend_from_slice(&[p.b, p.g, p.r]);
+        }
+        out.resize(start + row as usize, 0);
+    }
+    std::fs::write(path, out)
 }

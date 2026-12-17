@@ -6,6 +6,7 @@ mod colors;
 mod dupes_page;
 mod files;
 mod history_page;
+mod junk_page;
 mod recycle_page;
 mod trash;
 
@@ -76,6 +77,7 @@ struct App {
     /// The Recycle Bin page's items, largest first.
     bin: Vec<disky_core::recycle::Item>,
     bin_action: recycle_page::Action,
+    junk: junk_page::Junk,
 }
 
 impl App {
@@ -116,6 +118,7 @@ impl App {
             hist_base: None,
             bin: Vec::new(),
             bin_action: recycle_page::Action::None,
+            junk: junk_page::Junk::default(),
         }
     }
 }
@@ -171,6 +174,7 @@ fn main() -> Result<(), slint::PlatformError> {
     dupes_page::wire(&ui);
     history_page::wire(&ui);
     recycle_page::wire(&ui);
+    junk_page::wire(&ui);
 
     // Lay the map out again whenever its area changes size.
     let resize_timer = Timer::default();
