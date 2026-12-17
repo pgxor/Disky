@@ -132,6 +132,33 @@ fn main() {
             }
         }
     }
+    if let Some(users) = tree.children(ROOT).find(|&c| tree.name(c) == "Users") {
+        use disky_core::insights::find_files;
+        let found = find_files(&tree, users, &[], usize::MAX, |_, n| n.logical >= 1 << 20);
+        let cands: Vec<disky_core::dupes::Candidate> = found
+            .top
+            .iter()
+            .map(|&id| disky_core::dupes::Candidate {
+                id,
+                len: tree.node(id).logical,
+                path: tree.path(id),
+            })
+            .collect();
+        let n = cands.len();
+        let started = Instant::now();
+        let groups =
+            disky_core::dupes::find(cands, &|_| {}, &std::sync::atomic::AtomicBool::new(false));
+        let wasted: u64 = groups.iter().map(|g| g[0].len * (g.len() as u64 - 1)).sum();
+        println!(
+            "Duplicates in Users (files of 1 MB or more): {n} candidates, {} groups, {} wasted, {:.1} s",
+            groups.len(),
+            units::size(wasted),
+            started.elapsed().as_secs_f64()
+        );
+        for g in groups.iter().take(3) {
+            println!("  {} x {}: {}", g.len(), units::size(g[0].len), g[0].path);
+        }
+    }
     for c in tree.sorted_children(ROOT).into_iter().take(12) {
         let n = tree.node(c);
         println!(

@@ -93,6 +93,141 @@ fn main() -> Result<(), slint::PlatformError> {
             ui.set_confirm_open(true);
         }
     }
+    if has("dupes") {
+        let c = |v: u32| Color::from_rgb_u8((v >> 16) as u8, (v >> 8) as u8, v as u8);
+        let mut rows = Vec::new();
+        for (g, (name, each, freed, copies)) in [
+            (
+                "claude.exe",
+                "302 MB",
+                "302 MB",
+                vec![
+                    (r"C:\Users\me\.local\bin", true),
+                    (r"C:\Users\me\Downloads", false),
+                ],
+            ),
+            (
+                "OneDriveSetup.exe",
+                "143 MB",
+                "286 MB",
+                vec![
+                    (r"C:\Users\me\AppData\Local\OneDrive\a", false),
+                    (r"C:\Users\me\AppData\Local\OneDrive\b", true),
+                    (r"C:\Users\me\Downloads", true),
+                ],
+            ),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            rows.push(DupRow {
+                header: true,
+                group: g as i32,
+                node: -1,
+                name: format!("{} copies of {name}", copies.len()).into(),
+                folder: format!("{each} each · {freed} can be freed").into(),
+                size: "".into(),
+                changed: "".into(),
+                dot: c(0x475569),
+                checked: false,
+            });
+            for (folder, checked) in copies {
+                rows.push(DupRow {
+                    header: false,
+                    group: g as i32,
+                    node: 1,
+                    name: name.into(),
+                    folder: folder.into(),
+                    size: each.into(),
+                    changed: "3 months ago".into(),
+                    dot: c(0x475569),
+                    checked,
+                });
+            }
+        }
+        ui.set_dup_rows(ModelRc::new(VecModel::from(rows)));
+        ui.set_dup_searched(true);
+        ui.set_dup_sub("86 sets of identical files of 1 MB or more · 1.55 GB can be freed by keeping one copy of each".into());
+        ui.set_files_selection("3 selected · 588 MB".into());
+        ui.set_files_any_checked(true);
+        ui.set_page(3);
+    }
+    if has("history") {
+        let deltas = [
+            0.0f32, 0.3, -0.2, 0.05, 1.0, -0.6, 0.15, 0.4, -0.1, 0.2, 0.7, -0.35,
+        ];
+        let n = deltas.len();
+        let bars: Vec<HistBar> = deltas
+            .iter()
+            .enumerate()
+            .map(|(i, &v)| HistBar {
+                value: v,
+                label: format!("{} Dec", i + 3).into(),
+                info: format!(
+                    "{} Dec 2026, 14:02 · 116 GB used · +1.20 GB since the scan before",
+                    i + 3
+                )
+                .into(),
+                first: i == 0,
+                selected: i == n - 2,
+                latest: i == n - 1,
+                index: i as i32,
+            })
+            .collect();
+        ui.set_hist_bars(ModelRc::new(VecModel::from(bars)));
+        let rows: Vec<HistRow> = [
+            (
+                r"C:\Users\me\AppData\Local\Temp",
+                "1.20 GB",
+                "3.45 GB",
+                "+2.25 GB",
+                true,
+                1.0,
+            ),
+            (
+                r"C:\Program Files\Games",
+                "8.10 GB",
+                "6.30 GB",
+                "−1.80 GB",
+                false,
+                0.8,
+            ),
+            (
+                r"C:\Users\me\Downloads",
+                "540 MB",
+                "1.10 GB",
+                "+560 MB",
+                true,
+                0.25,
+            ),
+        ]
+        .iter()
+        .map(|(p, b, a, ch, g, sh)| HistRow {
+            path: (*p).into(),
+            before: (*b).into(),
+            after: (*a).into(),
+            change: (*ch).into(),
+            grew: *g,
+            share: *sh,
+        })
+        .collect();
+        ui.set_hist_rows(ModelRc::new(VecModel::from(rows)));
+        ui.set_hist_title("History of Local Disk (C:)".into());
+        ui.set_hist_sub(
+            "12 scans saved since 3 Dec 2026, 09:12 · kept on this PC in %LOCALAPPDATA%\\Disky"
+                .into(),
+        );
+        ui.set_hist_count(12);
+        ui.set_hist_used("116 GB".into());
+        ui.set_hist_used_sub("of 236 GB · 14 Dec".into());
+        ui.set_hist_change("+1.04 GB".into());
+        ui.set_hist_change_label("Change since 13 Dec".into());
+        ui.set_hist_change_sub("115 GB → 116 GB".into());
+        ui.set_hist_compare(
+            "Folders that changed between 13 Dec 2026, 10:40 and 14 Dec 2026, 14:02".into(),
+        );
+        ui.set_page(4);
+    }
     if has("age") {
         // The Age page, with "1 – 3 years" chosen.
         let ages = [

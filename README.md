@@ -51,6 +51,17 @@ memory than a browser tab.
 - **Windows and program files are hidden** by default. Shown, they're locked and can't be selected.
 - Double-click a file to show it in File Explorer.
 
+### Duplicates
+- Finds files with identical contents: same length first, then a fingerprint of each file's start and end, then a full BLAKE3 hash, so only real candidates are read in full.
+- Hard links (one file with two names) aren't reported, since removing one frees nothing.
+- Shows how much space each set wastes, and can tick every extra copy (keeping the oldest) in one click.
+- **You can never select every copy of a file.** One always stays.
+
+### History
+- After every scan Disky saves a small snapshot of folder sizes (three levels deep, 10 MB and up) in `%LOCALAPPDATA%\Disky\history`. The last 100 scans per drive are kept, and nothing leaves your PC.
+- A chart shows how much used space changed at each scan. Click any scan to compare it with the latest.
+- The list shows the folders that grew or shrank, pointing at the folder that actually changed rather than all its parents. Double-click one to open it on the Disk Map.
+
 ### Room for the map
 - **Collapsible sidebar** that shrinks to a slim strip of icons.
 - **Hideable summary cards** for used space, free space, file count and scan time.
@@ -186,10 +197,10 @@ in any browser. The app recreates it in Slint, with a few principles:
 - [x] NTFS Master File Table scanner, parallel walker for other file systems
 - [x] Collapsible sidebar, hideable cards, full map mode
 - [x] **Largest Files** and **Forgotten Files**, with Recycle Bin clean-up
-- [ ] **Duplicates**: identical files found by content (size, then a quick hash, then a full hash)
+- [x] **Duplicates**: identical files found by content, with safe clean-up
 - [ ] **Junk Sweeper**: temp files, caches, logs, Windows Update leftovers, `node_modules`, with previews and Recycle Bin safety
 - [ ] **Move to Another Disk**: move big folders and leave a link so apps keep working
-- [ ] **History**: what grew, and when
+- [x] **History**: what grew, and when
 - [ ] Dark theme
 - [ ] Live updates from the NTFS change journal, without rescanning
 
@@ -230,5 +241,5 @@ Disky is free software, released under the
 [GNU General Public License v3.0 or later](LICENSE).
 
 Built with [Slint](https://slint.dev) (used under the GPLv3),
-[rayon](https://github.com/rayon-rs/rayon) and
+[rayon](https://github.com/rayon-rs/rayon), [BLAKE3](https://github.com/BLAKE3-team/BLAKE3) and
 [windows-sys](https://github.com/microsoft/windows-rs).

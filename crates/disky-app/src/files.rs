@@ -62,7 +62,7 @@ pub fn is_files_page(page: i32) -> bool {
 
 /// Top-level items that are off limits: Windows and program folders, the
 /// Windows swap and hibernation files, and NTFS's own `$` files and folders.
-fn system_items(t: &Tree) -> Vec<u32> {
+pub fn system_items(t: &Tree) -> Vec<u32> {
     t.children(ROOT)
         .filter(|&c| {
             let name = t.name(c).to_ascii_lowercase();
@@ -188,7 +188,11 @@ pub fn push_rows(ui: &AppWindow, a: &App) {
         None => Vec::new(),
     };
     ui.set_file_rows(model(rows));
+    push_selection(ui, a);
+}
 
+/// The selection summary and buttons, shared by every page that deletes.
+pub fn push_selection(ui: &AppWindow, a: &App) {
     let bytes: u64 = a
         .tree
         .as_ref()
@@ -216,9 +220,17 @@ pub fn wire(ui: &AppWindow) {
     ui.on_page_changed(move |p| {
         let ui = w.unwrap();
         with_app(|a| {
+            if a.page != p && !a.deleting {
+                a.checked.clear();
+                a.files_note.clear();
+            }
             a.page = p;
             if is_files_page(p) {
                 refresh(&ui, a);
+            } else if p == crate::dupes_page::PAGE {
+                crate::dupes_page::push(&ui, a);
+            } else if p == crate::history_page::PAGE {
+                crate::history_page::refresh(&ui, a);
             }
         });
     });
@@ -327,12 +339,19 @@ pub fn wire(ui: &AppWindow) {
             if a.checked.is_empty() || a.deleting {
                 return None;
             }
-            let ids: Vec<u32> = a
-                .checked
-                .iter()
-                .copied()
-                .filter(|n| !a.locked.contains(n))
-                .collect();
+            let ids: Vec<u32> = if a.page == crate::dupes_page::PAGE {
+                // Never every copy of a file.
+                crate::dupes_page::deletable(a)
+            } else {
+                a.checked
+                    .iter()
+                    .copied()
+                    .filter(|n| !a.locked.contains(n))
+                    .collect()
+            };
+            if ids.is_empty() {
+                return None;
+            }
             let paths: Vec<String> = ids.iter().map(|&n| with_volume_root(t.path(n))).collect();
             a.deleting = true;
             a.files_note = format!(
@@ -413,7 +432,11 @@ fn finish_delete(ui: &AppWindow, a: &mut App, ids: &[u32], gone: &[bool]) {
         .unwrap_or(0);
     crate::refresh_volumes(ui, a);
     crate::refresh_header(ui, a);
-    refresh(ui, a);
+    if a.page == crate::dupes_page::PAGE {
+        crate::dupes_page::push(ui, a);
+    } else {
+        refresh(ui, a);
+    }
 }
 
 /// Opens File Explorer with `path` selected.
@@ -432,4 +455,5 @@ pub fn reset(ui: &AppWindow, a: &mut App) {
     a.removed.clear();
     a.files_note.clear();
     push_rows(ui, a);
+    crate::dupes_page::reset(ui, a);
 }

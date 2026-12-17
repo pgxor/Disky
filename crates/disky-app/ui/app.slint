@@ -68,6 +68,38 @@ export struct FileRow {
     locked: bool,
 }
 
+export struct DupRow {
+    header: bool,
+    group: int,
+    node: int,
+    name: string,
+    folder: string,
+    size: string,
+    changed: string,
+    dot: color,
+    checked: bool,
+}
+
+export struct HistBar {
+    // Change in used space against the scan before, from -1 to 1.
+    value: float,
+    label: string,
+    info: string,
+    first: bool,
+    selected: bool,
+    latest: bool,
+    index: int,
+}
+
+export struct HistRow {
+    path: string,
+    before: string,
+    after: string,
+    change: string,
+    grew: bool,
+    share: float,
+}
+
 export struct LegendItem {
     name: string,
     swatch: color,
@@ -641,6 +673,147 @@ component FileRowItem inherits Rectangle {
     }
 }
 
+// A duplicates group title, or one copy in it.
+component DupRowItem inherits Rectangle {
+    in property <DupRow> entry;
+    callback toggled;
+    callback opened;
+    height: entry.header ? 34px : 28px;
+    background: entry.header ? #F7F8FB : (entry.checked ? #F1EDFF : (ta.has-hover ? #FAFAFC : transparent));
+    ta := TouchArea {
+        enabled: !root.entry.header;
+        mouse-cursor: pointer;
+        clicked => { root.toggled(); }
+        double-clicked => { root.opened(); }
+    }
+    if root.entry.header : HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        padding-top: 4px;
+        spacing: 8px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle { width: 8px; height: 8px; border-radius: 2px; background: root.entry.dot; }
+        }
+        Text { text: root.entry.name; font-size: 12px; font-weight: 600; color: #111827; vertical-alignment: center; overflow: elide; min-width: 0px; }
+        Text { text: root.entry.folder; font-size: 11px; color: #5B6472; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; min-width: 0px; }
+    }
+    if !root.entry.header : HorizontalLayout {
+        padding-left: 28px;
+        padding-right: 10px;
+        spacing: 10px;
+        VerticalLayout {
+            alignment: center;
+            width: 16px;
+            CheckBox {
+                checked: root.entry.checked;
+                accessible-label: "Select " + root.entry.name;
+                clicked => { root.toggled(); }
+            }
+        }
+        Text {
+            text: root.entry.name;
+            vertical-alignment: center;
+            font-size: 12px;
+            color: #1A1F2B;
+            overflow: elide;
+            horizontal-stretch: 30;
+            min-width: 0px;
+            preferred-width: 0px;
+        }
+        Text {
+            text: root.entry.folder;
+            vertical-alignment: center;
+            font-size: 11px;
+            color: #6B7280;
+            overflow: elide;
+            horizontal-stretch: 48;
+            min-width: 0px;
+            preferred-width: 0px;
+        }
+        Text {
+            text: root.entry.size;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            font-size: 12px;
+            color: #1A1F2B;
+            horizontal-stretch: 10;
+            min-width: 0px;
+            preferred-width: 0px;
+        }
+        Text {
+            text: root.entry.changed;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            font-size: 11px;
+            color: #5B6472;
+            horizontal-stretch: 12;
+            min-width: 0px;
+            preferred-width: 0px;
+        }
+    }
+    Rectangle {
+        x: 0;
+        y: parent.height - 1px;
+        width: parent.width;
+        height: 1px;
+        background: #0F172A0D;
+    }
+}
+
+// A folder whose size changed between two scans.
+component HistRowItem inherits Rectangle {
+    in property <HistRow> entry;
+    callback opened;
+    height: 28px;
+    background: ta.has-hover ? #F7F8FB : transparent;
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        double-clicked => { root.opened(); }
+    }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 10px;
+        spacing: 10px;
+        Text {
+            text: root.entry.path;
+            vertical-alignment: center;
+            font-size: 12px;
+            color: #1A1F2B;
+            overflow: elide;
+            horizontal-stretch: 46;
+            min-width: 0px;
+            preferred-width: 0px;
+        }
+        Text { text: root.entry.before; horizontal-alignment: right; vertical-alignment: center; font-size: 11px; color: #5B6472; horizontal-stretch: 12; min-width: 0px; preferred-width: 0px; }
+        Text { text: root.entry.after; horizontal-alignment: right; vertical-alignment: center; font-size: 11px; color: #5B6472; horizontal-stretch: 12; min-width: 0px; preferred-width: 0px; }
+        Text { text: root.entry.change; horizontal-alignment: right; vertical-alignment: center; font-size: 12px; font-weight: 600; color: #1A1F2B; horizontal-stretch: 12; min-width: 0px; preferred-width: 0px; }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 18;
+            min-width: 0px;
+            preferred-width: 0px;
+            Rectangle {
+                height: 6px;
+                Rectangle {
+                    x: 0;
+                    width: parent.width * max(0.02, min(1, root.entry.share));
+                    height: parent.height;
+                    border-radius: 3px;
+                    background: root.entry.grew ? #D9466F : #2F7FD8;
+                }
+            }
+        }
+    }
+    Rectangle {
+        x: 0;
+        y: parent.height - 1px;
+        width: parent.width;
+        height: 1px;
+        background: #0F172A0D;
+    }
+}
+
 component HeaderCell inherits Text {
     font-size: 10px;
     font-weight: 600;
@@ -699,6 +872,28 @@ export component AppWindow inherits Window {
     in-out property <bool> confirm-open;
     in property <string> confirm-title;
     in property <string> confirm-text;
+    // Duplicates page.
+    in property <[DupRow]> dup-rows;
+    in property <string> dup-sub;
+    in property <bool> dup-running;
+    in property <bool> dup-searched;
+    in-out property <int> dup-min: 0;
+    in property <float> dup-progress;
+    in property <string> dup-progress-text;
+    // History page.
+    in property <[HistBar]> hist-bars;
+    in property <[HistRow]> hist-rows;
+    in property <string> hist-title;
+    in property <string> hist-sub;
+    in property <string> hist-used;
+    in property <string> hist-used-sub;
+    in property <string> hist-change;
+    in property <string> hist-change-label;
+    in property <string> hist-change-sub;
+    in property <string> hist-compare;
+    in property <int> hist-count;
+    in property <bool> hist-grew;
+    property <int> hist-hover: -1;
     in property <bool> scanning;
     in property <float> progress;
     in property <string> progress-text;
@@ -734,6 +929,14 @@ export component AppWindow inherits Window {
     callback files-delete();
     callback confirm-delete();
     callback cancel-delete();
+    callback dup-find();
+    callback dup-cancel();
+    callback dup-min-changed(int);
+    callback dup-toggled(int);
+    callback dup-select-extras();
+    callback dup-clear();
+    callback hist-bar-clicked(int);
+    callback hist-opened(string);
 
     changed page => { root.page-changed(self.page); }
 
@@ -769,7 +972,7 @@ export component AppWindow inherits Window {
                 root.cancel-delete();
                 return accept;
             }
-            if (root.page == 1 || root.page == 2) {
+            if (root.page >= 1 && root.page <= 4) {
                 return reject;
             }
             if (event.text == Key.Escape && root.map-full) {
@@ -1198,7 +1401,7 @@ export component AppWindow inherits Window {
                     }
 
                     // Pages that are not built yet.
-                    if root.page > 2 && !root.map-full : Rectangle {
+                    if root.page > 4 && !root.map-full : Rectangle {
                         background: #FFFFFF;
                         border-radius: 10px;
                         border-width: 1px;
@@ -1461,6 +1664,362 @@ export component AppWindow inherits Window {
                                     clicked => { root.files-delete(); }
                                 }
                             }
+                        }
+                    }
+                }
+            }
+
+            // ── Duplicates ──────────────────────────────────────────
+            if root.page == 3 : Rectangle {
+                background: #F6F7FB;
+                TouchArea { }
+                VerticalLayout {
+                    padding: 12px;
+                    padding-top: 10px;
+                    spacing: 8px;
+
+                    VerticalLayout {
+                        spacing: 2px;
+                        Text { text: "Duplicates"; font-size: 18px; font-weight: 700; color: #111827; }
+                        Text { text: root.dup-sub; font-size: 12px; color: #5B6472; overflow: elide; }
+                    }
+
+                    HorizontalLayout {
+                        alignment: start;
+                        spacing: 8px;
+                        height: 28px;
+                        Text { text: "Files of at least"; font-size: 12px; color: #3D4554; vertical-alignment: center; }
+                        Rectangle {
+                            border-radius: 7px;
+                            background: #0F172A0F;
+                            HorizontalLayout {
+                                padding: 2px;
+                                spacing: 2px;
+                                for label[i] in ["1 MB", "10 MB", "100 MB"] : SegButton {
+                                    text: label;
+                                    active: root.dup-min == i;
+                                    clicked => {
+                                        root.dup-min = i;
+                                        root.dup-min-changed(i);
+                                    }
+                                }
+                            }
+                        }
+                        Rectangle { width: 6px; }
+                        if !root.dup-running : PrimaryButton {
+                            icon: Icons.duplicates;
+                            text: root.dup-searched ? "Search again" : "Find duplicates";
+                            enabled: !root.scanning && !root.deleting;
+                            clicked => { root.dup-find(); }
+                        }
+                        if root.dup-running : HorizontalLayout {
+                            spacing: 10px;
+                            VerticalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    width: 220px;
+                                    height: 6px;
+                                    border-radius: 3px;
+                                    background: #0F172A14;
+                                    Rectangle {
+                                        x: 0;
+                                        width: parent.width * root.dup-progress;
+                                        height: parent.height;
+                                        border-radius: 3px;
+                                        background: #6D4AFF;
+                                    }
+                                }
+                            }
+                            Text { text: Math.round(root.dup-progress * 100) + "%"; font-size: 11px; color: #5B6472; vertical-alignment: center; }
+                            ToolButton {
+                                text: "Cancel";
+                                clicked => { root.dup-cancel(); }
+                            }
+                        }
+                    }
+
+                    if root.files-note != "" : Rectangle {
+                        border-radius: 8px;
+                        background: #EEF4FF;
+                        border-width: 1px;
+                        border-color: #C7D8FA;
+                        HorizontalLayout {
+                            padding: 7px;
+                            padding-left: 10px;
+                            Text { text: root.files-note; font-size: 12px; color: #1E3A8A; wrap: word-wrap; horizontal-stretch: 1; }
+                        }
+                    }
+
+                    Rectangle {
+                        vertical-stretch: 1;
+                        background: #FFFFFF;
+                        border-radius: 10px;
+                        border-width: 1px;
+                        border-color: #0F172A14;
+                        clip: true;
+                        VerticalLayout {
+                            Rectangle {
+                                height: 30px;
+                                HorizontalLayout {
+                                    padding-left: 54px;
+                                    padding-right: 22px;
+                                    spacing: 10px;
+                                    HeaderCell { text: "COPY"; horizontal-stretch: 30; }
+                                    HeaderCell { text: "FOLDER"; horizontal-stretch: 48; }
+                                    HeaderCell { text: "SIZE"; horizontal-stretch: 10; horizontal-alignment: right; }
+                                    HeaderCell { text: "CHANGED"; horizontal-stretch: 12; horizontal-alignment: right; }
+                                }
+                                Rectangle {
+                                    x: 0;
+                                    y: parent.height - 1px;
+                                    width: parent.width;
+                                    height: 1px;
+                                    background: #0F172A14;
+                                }
+                            }
+                            ListView {
+                                vertical-stretch: 1;
+                                for r in root.dup-rows : DupRowItem {
+                                    entry: r;
+                                    toggled => { root.dup-toggled(r.node); }
+                                    opened => { root.file-opened(r.node); }
+                                }
+                            }
+                        }
+                        if root.dup-rows.length == 0 : Text {
+                            x: 40px;
+                            y: 30px;
+                            width: parent.width - 80px;
+                            height: parent.height - 30px;
+                            text: root.dup-running ? root.dup-progress-text
+                                : root.dup-searched ? "No duplicates found. Try a smaller minimum size."
+                                : "Choose a minimum size and press Find duplicates.\nDisky reads the files to compare their contents, so this can take a minute. Windows and program folders are left out.";
+                            wrap: word-wrap;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            font-size: 13px;
+                            color: #6B7280;
+                        }
+                    }
+
+                    Rectangle {
+                        height: 44px;
+                        background: #FFFFFF;
+                        border-radius: 10px;
+                        border-width: 1px;
+                        border-color: #0F172A14;
+                        HorizontalLayout {
+                            padding-left: 12px;
+                            padding-right: 8px;
+                            spacing: 10px;
+                            Text {
+                                text: root.files-selection;
+                                font-size: 12px;
+                                font-weight: root.files-any-checked ? 600 : 400;
+                                color: #1A1F2B;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                horizontal-stretch: 1;
+                                min-width: 0px;
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                ToolButton {
+                                    text: "Select extra copies (keep the oldest)";
+                                    enabled: root.dup-rows.length > 0 && !root.deleting && !root.dup-running;
+                                    clicked => { root.dup-select-extras(); }
+                                }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                ToolButton {
+                                    text: "Clear";
+                                    enabled: root.files-any-checked && !root.deleting;
+                                    clicked => { root.dup-clear(); }
+                                }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                PrimaryButton {
+                                    danger: true;
+                                    icon: Icons.trash;
+                                    text: root.deleting ? "Moving…" : "Move to Recycle Bin";
+                                    enabled: root.files-any-checked && !root.deleting && !root.dup-running;
+                                    clicked => { root.files-delete(); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ── History ─────────────────────────────────────────────
+            if root.page == 4 : Rectangle {
+                background: #F6F7FB;
+                TouchArea { }
+                VerticalLayout {
+                    padding: 12px;
+                    padding-top: 10px;
+                    spacing: 8px;
+
+                    VerticalLayout {
+                        spacing: 2px;
+                        Text { text: root.hist-title; font-size: 18px; font-weight: 700; color: #111827; }
+                        Text { text: root.hist-sub; font-size: 12px; color: #5B6472; overflow: elide; }
+                    }
+
+                    if root.hist-count > 0 : HorizontalLayout {
+                        spacing: 8px;
+                        StatCard { label: "Used space"; value: root.hist-used; sub: root.hist-used-sub; }
+                        StatCard { label: root.hist-change-label; value: root.hist-change; sub: root.hist-change-sub; }
+                        StatCard { label: "Scans saved"; value: root.hist-count; sub: "the last 100 are kept"; }
+                    }
+
+                    // Change in used space at each scan: one bar per scan, up for
+                    // growth, down for shrinking, all starting at the zero line.
+                    if root.hist-count > 0 : Rectangle {
+                        height: 200px;
+                        background: #FFFFFF;
+                        border-radius: 10px;
+                        border-width: 1px;
+                        border-color: #0F172A14;
+                        VerticalLayout {
+                            padding: 12px;
+                            padding-bottom: 8px;
+                            spacing: 6px;
+                            HorizontalLayout {
+                                spacing: 14px;
+                                Text { text: "Change in used space at each scan"; font-size: 12px; font-weight: 600; color: #111827; vertical-alignment: center; horizontal-stretch: 0; }
+                                for l in [{ name: "Grew", c: #D9466F }, { name: "Shrank", c: #2F7FD8 }, { name: "First scan", c: #CBD5E1 }] : HorizontalLayout {
+                                    horizontal-stretch: 0;
+                                    spacing: 5px;
+                                    VerticalLayout {
+                                        alignment: center;
+                                        Rectangle { width: 9px; height: 9px; border-radius: 2px; background: l.c; }
+                                    }
+                                    Text { text: l.name; font-size: 11px; color: #5B6472; vertical-alignment: center; }
+                                }
+                                Rectangle { horizontal-stretch: 1; }
+                                Text { text: "Click a bar to compare that scan with the latest"; font-size: 10px; color: #6B7280; vertical-alignment: center; }
+                            }
+                            chart := Rectangle {
+                                vertical-stretch: 1;
+                                property <length> slot: self.width / max(1, root.hist-bars.length);
+                                Rectangle {
+                                    y: parent.height / 2;
+                                    width: parent.width;
+                                    height: 1px;
+                                    background: #0F172A26;
+                                }
+                                for b[i] in root.hist-bars : Rectangle {
+                                    x: i * chart.slot;
+                                    width: chart.slot;
+                                    height: parent.height;
+                                    border-radius: 6px;
+                                    background: b.selected ? #6D4AFF14 : (bar-ta.has-hover ? #0F172A08 : transparent);
+                                    border-width: b.selected ? 1px : 0px;
+                                    border-color: #CFC2FF;
+                                    accessible-role: button;
+                                    accessible-label: b.info;
+                                    Rectangle {
+                                        width: min(26px, max(3px, parent.width - 6px));
+                                        x: (parent.width - self.width) / 2;
+                                        height: b.first ? 3px : max(3px, abs(b.value) * (parent.height / 2 - 6px));
+                                        y: b.value >= 0 ? parent.height / 2 - self.height : parent.height / 2 + 1px;
+                                        border-radius: min(4px, self.width / 2);
+                                        background: b.first ? #CBD5E1 : (b.value >= 0 ? #D9466F : #2F7FD8);
+                                    }
+                                    bar-ta := TouchArea {
+                                        mouse-cursor: b.latest ? MouseCursor.default : MouseCursor.pointer;
+                                        clicked => { root.hist-bar-clicked(b.index); }
+                                        changed has-hover => {
+                                            if (self.has-hover) {
+                                                root.hist-hover = i;
+                                            } else if (root.hist-hover == i) {
+                                                root.hist-hover = -1;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            // Dates, thinned out so they never collide.
+                            Rectangle {
+                                height: 14px;
+                                property <int> step: max(1, Math.ceil(root.hist-bars.length * 60px / max(1px, self.width)));
+                                for b[i] in root.hist-bars : Text {
+                                    x: i * chart.slot;
+                                    width: chart.slot;
+                                    visible: b.latest || Math.mod(i, parent.step) == 0;
+                                    text: b.latest ? "Latest" : b.label;
+                                    horizontal-alignment: center;
+                                    font-size: 10px;
+                                    color: #6B7280;
+                                    overflow: clip;
+                                }
+                            }
+                            Text {
+                                text: root.hist-hover >= 0 ? root.hist-bars[root.hist-hover].info : root.hist-bars[root.hist-bars.length - 1].info;
+                                font-size: 11px;
+                                color: #3D4554;
+                                overflow: elide;
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        vertical-stretch: 1;
+                        background: #FFFFFF;
+                        border-radius: 10px;
+                        border-width: 1px;
+                        border-color: #0F172A14;
+                        clip: true;
+                        VerticalLayout {
+                            if root.hist-compare != "" : HorizontalLayout {
+                                height: 30px;
+                                padding-left: 12px;
+                                padding-right: 12px;
+                                Text { text: root.hist-compare; font-size: 12px; font-weight: 600; color: #111827; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                                Text { text: "Double-click a folder to open it on the Disk Map"; font-size: 10px; color: #6B7280; vertical-alignment: center; }
+                            }
+                            Rectangle {
+                                height: 26px;
+                                HorizontalLayout {
+                                    padding-left: 12px;
+                                    padding-right: 22px;
+                                    spacing: 10px;
+                                    HeaderCell { text: "FOLDER"; horizontal-stretch: 46; }
+                                    HeaderCell { text: "BEFORE"; horizontal-stretch: 12; horizontal-alignment: right; }
+                                    HeaderCell { text: "AFTER"; horizontal-stretch: 12; horizontal-alignment: right; }
+                                    HeaderCell { text: "CHANGE"; horizontal-stretch: 12; horizontal-alignment: right; }
+                                    HeaderCell { text: ""; horizontal-stretch: 18; }
+                                }
+                                Rectangle {
+                                    x: 0;
+                                    y: parent.height - 1px;
+                                    width: parent.width;
+                                    height: 1px;
+                                    background: #0F172A14;
+                                }
+                            }
+                            ListView {
+                                vertical-stretch: 1;
+                                for r in root.hist-rows : HistRowItem {
+                                    entry: r;
+                                    opened => { root.hist-opened(r.path); }
+                                }
+                            }
+                        }
+                        if root.hist-rows.length == 0 : Text {
+                            x: 40px;
+                            width: parent.width - 80px;
+                            text: root.hist-count < 2
+                                ? "Disky saves a snapshot of your folders after every scan.\nScan again later (tomorrow, or after installing something) to see which folders grew."
+                                : "No folder changed by 1 MB or more between these scans.";
+                            wrap: word-wrap;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            font-size: 13px;
+                            color: #6B7280;
                         }
                     }
                 }

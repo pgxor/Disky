@@ -206,7 +206,8 @@ pub fn analyze(
     };
     slot[0] = resolve(slot[0], NO_TARGET);
 
-    let mut heap: BinaryHeap<Reverse<(u64, u32)>> = BinaryHeap::with_capacity(max_top + 1);
+    let mut heap: BinaryHeap<Reverse<(u64, u32)>> =
+        BinaryHeap::with_capacity(max_top.min(1 << 16) + 1);
     let mut visit = |i: u32, s: u32, out: &mut Insights| {
         let n = &nodes[i as usize];
         let g = match group {
@@ -293,7 +294,8 @@ pub fn find_files(
     if state[0] == OUTSIDE {
         state[0] = INSIDE;
     }
-    let mut heap: BinaryHeap<Reverse<(u64, u32)>> = BinaryHeap::with_capacity(max_top + 1);
+    let mut heap: BinaryHeap<Reverse<(u64, u32)>> =
+        BinaryHeap::with_capacity(max_top.min(1 << 16) + 1);
     for (i, n) in nodes.iter().enumerate().skip(view as usize + 1) {
         let p = n.parent;
         if p < view || p == crate::NONE {

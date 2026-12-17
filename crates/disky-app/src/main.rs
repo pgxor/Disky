@@ -3,7 +3,9 @@
 
 mod admin;
 mod colors;
+mod dupes_page;
 mod files;
+mod history_page;
 mod trash;
 
 use std::cell::RefCell;
@@ -67,6 +69,9 @@ struct App {
     show_system: bool,
     deleting: bool,
     files_note: String,
+    dupes: dupes_page::Dupes,
+    /// The scan History compares the latest with (its time), if one was chosen.
+    hist_base: Option<i64>,
 }
 
 impl App {
@@ -100,6 +105,11 @@ impl App {
             show_system: false,
             deleting: false,
             files_note: String::new(),
+            dupes: dupes_page::Dupes {
+                min: 0,
+                ..Default::default()
+            },
+            hist_base: None,
         }
     }
 }
@@ -150,6 +160,8 @@ fn main() -> Result<(), slint::PlatformError> {
 
     wire_callbacks(&ui);
     files::wire(&ui);
+    dupes_page::wire(&ui);
+    history_page::wire(&ui);
 
     // Lay the map out again whenever its area changes size.
     let resize_timer = Timer::default();
@@ -455,6 +467,7 @@ fn start_scan(ui: &AppWindow) {
                 if files::is_files_page(a.page) {
                     files::refresh(&ui, a);
                 }
+                history_page::record(&ui, a);
             });
         });
     });

@@ -71,6 +71,8 @@ The workspace has two crates.
 
 **`src/files.rs`** runs the Largest Files and Forgotten Files pages (sidebar pages 1 and 2) using `insights::find_files`. Top-level Windows and program folders, and `$` NTFS items, are skipped, or listed but locked, so they can never be selected. **`src/trash.rs`** is the only code that changes the disk. It moves files to the Recycle Bin with `SHFileOperationW` (`FOF_ALLOWUNDO | FOF_WANTNUKEWARNING`), after the in-app confirmation dialog. It only passes paths that still exist, because one missing path makes Windows cancel the whole batch. The mapped tree is read-only, so moved files go into `App::removed` and stay on the map until the next rescan. The file pages are drawn over the Disk Map in `app.slint`, which keeps `map-area` outside any `if`.
 
+**Duplicates and History.** `disky-core/src/dupes.rs` matches files by length, then by start and end fingerprint, then by full BLAKE3 hash. It uses a 4-thread rayon pool and recognises hard links by NTFS file ID. The app side is `src/dupes_page.rs`: a background thread with a cancel flag, and `deletable()` guarantees one copy of each group survives. `disky-core/src/history.rs` saves and compares per-drive text snapshots of folders three levels deep and 10 MB or larger, in `%LOCALAPPDATA%\Disky\history\<letter>.txt`. `src/history_page.rs` records one after every scan and reloads the file each time the page is shown, so no history stays in memory. Sidebar page numbers are: 0 map, 1 largest, 2 forgotten, 3 duplicates, 4 history.
+
 **`src/colors.rs`** holds the colour families, one per top-level folder, plus the heat, age and kind palettes. Every leaf colour must keep WCAG AA contrast (4.5:1) with white text.
 
 ### Memory decisions not to undo
