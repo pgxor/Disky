@@ -146,6 +146,29 @@ pub(crate) fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
     ModelRc::new(VecModel::from(v))
 }
 
+/// Shows `rows` in a list the user clicks. When the row count hasn't
+/// changed, the current model is updated row by row instead of replaced:
+/// replacing it rebuilds every row, so the second click of a double-click
+/// would land on a new row and never count as a double-click.
+pub(crate) fn update_rows<T: Clone + PartialEq + 'static>(
+    current: ModelRc<T>,
+    rows: Vec<T>,
+    set: impl FnOnce(ModelRc<T>),
+) {
+    use slint::Model;
+    if let Some(vm) = current.as_any().downcast_ref::<VecModel<T>>()
+        && vm.row_count() == rows.len()
+    {
+        for (i, r) in rows.into_iter().enumerate() {
+            if vm.row_data(i).as_ref() != Some(&r) {
+                vm.set_row_data(i, r);
+            }
+        }
+        return;
+    }
+    set(model(rows));
+}
+
 fn now_unix() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -916,7 +939,7 @@ pub(crate) fn refresh_rows(ui: &AppWindow, a: &App) {
         Some(h) => format!("{} MATCHES", units::count(h.len() as u64)).into(),
         None => "NAME".into(),
     });
-    ui.set_rows(model(rows));
+    update_rows(ui.get_rows(), rows, |m| ui.set_rows(m));
 }
 
 pub(crate) fn refresh_tiles(ui: &AppWindow, a: &App) {
@@ -1185,7 +1208,7 @@ fn refresh_list_rows(ui: &AppWindow, a: &App, t: &Tree, ids: &[u32]) {
         .into(),
     );
     ui.set_files_header("CHANGED".into());
-    ui.set_rows(model(rows));
+    update_rows(ui.get_rows(), rows, |m| ui.set_rows(m));
 }
 
 fn refresh_legend(ui: &AppWindow, a: &App) {

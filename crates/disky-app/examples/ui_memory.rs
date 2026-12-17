@@ -880,6 +880,9 @@ fn main() -> Result<(), slint::PlatformError> {
                 r.render(&mut buf, W as usize);
             });
         }
+        if has("dbl") || has("dbl-replace") {
+            double_click_test(&ui, &win, has("dbl-replace"));
+        }
         write_bmp(&path, &buf).map_err(|e| slint::PlatformError::Other(e.to_string()))?;
         return Ok(());
     }
@@ -929,4 +932,68 @@ fn write_bmp(path: &str, px: &[slint::Rgb8Pixel]) -> std::io::Result<()> {
         out.resize(start + row as usize, 0);
     }
     std::fs::write(path, out)
+}
+
+/// Double-clicks the "Alex" table row. A click selects the row, as in the
+/// app: in place (the fix) or by replacing the model (`replace`, the old
+/// way). Prints whether the double-click reached `row-opened`.
+fn double_click_test(
+    ui: &AppWindow,
+    win: &slint::platform::software_renderer::MinimalSoftwareWindow,
+    replace: bool,
+) {
+    use slint::Model;
+    use slint::platform::{PointerEventButton, WindowEvent};
+    use std::cell::Cell;
+    use std::rc::Rc;
+    let opened = Rc::new(Cell::new(0));
+    let w = ui.as_weak();
+    ui.on_row_clicked(move |_, _, _| {
+        let ui = w.unwrap();
+        let rows: Vec<RowItem> = ui
+            .get_rows()
+            .iter()
+            .enumerate()
+            .map(|(i, mut r)| {
+                r.selected = i == 1;
+                r.focus = i == 1;
+                r
+            })
+            .collect();
+        if replace {
+            ui.set_rows(ModelRc::new(VecModel::from(rows)));
+        } else {
+            let m = ui.get_rows();
+            for (i, r) in rows.into_iter().enumerate() {
+                if m.row_data(i).as_ref() != Some(&r) {
+                    m.set_row_data(i, r);
+                }
+            }
+        }
+    });
+    let o = opened.clone();
+    ui.on_row_opened(move |_| o.set(o.get() + 1));
+    let pos = slint::LogicalPosition::new(300.0, 187.0);
+    for _ in 0..2 {
+        win.dispatch_event(WindowEvent::PointerMoved { position: pos });
+        win.dispatch_event(WindowEvent::PointerPressed {
+            position: pos,
+            button: PointerEventButton::Left,
+        });
+        win.dispatch_event(WindowEvent::PointerReleased {
+            position: pos,
+            button: PointerEventButton::Left,
+        });
+        slint::platform::update_timers_and_animations();
+        win.draw_if_needed(|_| {});
+    }
+    println!(
+        "{}: double-click opened the row {} time(s)",
+        if replace {
+            "replacing the model"
+        } else {
+            "updating in place"
+        },
+        opened.get()
+    );
 }

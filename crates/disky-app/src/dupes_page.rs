@@ -141,7 +141,7 @@ pub fn push(ui: &AppWindow, a: &mut App) {
             });
         }
     }
-    ui.set_dup_rows(model(rows));
+    crate::update_rows(ui.get_dup_rows(), rows, |m| ui.set_dup_rows(m));
     files::push_selection(ui, a);
 }
 

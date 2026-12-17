@@ -7,7 +7,7 @@ use disky_core::insights::{self, find_files};
 use disky_core::{NONE, ROOT, Tree, units, volumes};
 use slint::{ComponentHandle, SharedString};
 
-use crate::{App, AppWindow, FileRow, colors, model, now_unix, trash, with_app, with_volume_root};
+use crate::{App, AppWindow, FileRow, colors, now_unix, trash, with_app, with_volume_root};
 
 pub const LARGEST: i32 = 1;
 pub const FORGOTTEN: i32 = 2;
@@ -192,7 +192,7 @@ pub fn push_rows(ui: &AppWindow, a: &App) {
         }
         None => Vec::new(),
     };
-    ui.set_file_rows(model(rows));
+    crate::update_rows(ui.get_file_rows(), rows, |m| ui.set_file_rows(m));
     push_selection(ui, a);
 }
 

@@ -217,7 +217,7 @@ pub fn push(ui: &AppWindow, a: &App) {
             });
         }
     }
-    ui.set_junk_rows(model(rows));
+    crate::update_rows(ui.get_junk_rows(), rows, |m| ui.set_junk_rows(m));
 
     let sel = selected_items(a);
     let sel_bytes: u64 = sel.iter().map(|i| i.bytes).sum();
