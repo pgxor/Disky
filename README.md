@@ -96,8 +96,14 @@ memory than a browser tab.
 
 ## Download
 
-Get `disky-app.exe` from the [Releases](../../releases) page and run it. There's
-nothing to install.
+From the [Releases](../../releases) page, get either:
+
+- **`Disky-<version>-setup-x64.exe`**, the installer. It adds Disky to the Start menu (and, if you like, the desktop) and to *Apps > Installed apps*, so you can uninstall it.
+- **`Disky-<version>-windows-x64-portable.zip`**, the portable version. Unzip it anywhere and run `Disky.exe`. Nothing is installed; delete the folder to remove it.
+
+Both contain the same single `Disky.exe`, with no other files or runtimes needed, for 64-bit Windows 10 and 11. `SHA256SUMS.txt` lists their checksums.
+
+The releases aren't code-signed yet, so Windows SmartScreen may say it "protected your PC" the first time. Click **More info**, then **Run anyway**.
 
 Windows asks for administrator permission every time Disky starts (see
 [why](#why-does-disky-need-administrator-rights)).
@@ -114,7 +120,9 @@ cd disky
 cargo build --release
 ```
 
-The app is `target\release\disky-app.exe`. Because it requires administrator
+The app is `target\release\disky-app.exe`. It links the C runtime statically
+(`.cargo\config.toml`), so the one file runs on any 64-bit Windows 10 or 11 PC.
+Because it requires administrator
 rights, `cargo run` only works from a terminal opened with **Run as
 administrator**. Otherwise, start the `.exe` directly and accept the prompt.
 
@@ -124,6 +132,20 @@ Tests and a command-line scan of the engine on its own:
 cargo test -p disky-core
 cargo run --release -p disky-core --example scan -- C    # administrator terminal
 ```
+
+### Making a release
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\package.ps1
+```
+
+This builds Disky and writes the portable zip, `SHA256SUMS.txt` and, if
+[Inno Setup](https://jrsoftware.org/isdl.php) is installed, the installer
+(`installer\disky.iss`) to `dist\`. On GitHub, pushing a tag such as `v0.1.0`
+runs `.github/workflows/release.yml`, which does the same and publishes a release.
+
+The icon is drawn by `tools\make_icon.ps1` and packed into
+`crates\disky-app\assets\disky.ico` by `tools\make_ico.py`.
 
 ## How it works
 
@@ -216,7 +238,6 @@ in any browser. The app recreates it in Slint, with a few principles:
 - [x] **Largest Files** and **Forgotten Files**, with Recycle Bin clean-up
 - [x] **Duplicates**: identical files found by content, with safe clean-up
 - [x] **Junk Sweeper**: caches, temp files, logs and crash dumps from Windows and thousands of programs
-- [ ] **Move to Another Disk**: move big folders and leave a link so apps keep working
 - [x] **History**: what grew, and when
 - [x] **Recycle Bin**: see, restore or permanently delete what you've deleted
 - [ ] Dark theme

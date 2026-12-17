@@ -71,7 +71,7 @@ The workspace has two crates.
 
 **`src/files.rs`** runs the Largest Files and Forgotten Files pages (sidebar pages 1 and 2) using `insights::find_files`. Top-level Windows and program folders, and `$` NTFS items, are skipped, or listed but locked, so they can never be selected. **`src/trash.rs`** is the only code that changes the disk. It moves files to the Recycle Bin with `SHFileOperationW` (`FOF_ALLOWUNDO | FOF_WANTNUKEWARNING`), after the in-app confirmation dialog. It only passes paths that still exist, because one missing path makes Windows cancel the whole batch. The mapped tree is read-only, so moved files go into `App::removed` and stay on the map until the next rescan. The file pages are drawn over the Disk Map in `app.slint`, which keeps `map-area` outside any `if`.
 
-**Duplicates and History.** `disky-core/src/dupes.rs` matches files by length, then by start and end fingerprint, then by full BLAKE3 hash. It uses a 4-thread rayon pool and recognises hard links by NTFS file ID. The app side is `src/dupes_page.rs`: a background thread with a cancel flag, and `deletable()` guarantees one copy of each group survives. `disky-core/src/history.rs` saves and compares per-drive text snapshots of folders three levels deep and 10 MB or larger, in `%LOCALAPPDATA%\Disky\history\<letter>.txt`. `src/history_page.rs` records one after every scan and reloads the file each time the page is shown, so no history stays in memory. Sidebar page numbers are: 0 map, 1 largest, 2 forgotten, 3 duplicates, 4 history, 5 junk sweeper, 6 move (not built), 7 recycle bin, 8 settings (not built).
+**Duplicates and History.** `disky-core/src/dupes.rs` matches files by length, then by start and end fingerprint, then by full BLAKE3 hash. It uses a 4-thread rayon pool and recognises hard links by NTFS file ID. The app side is `src/dupes_page.rs`: a background thread with a cancel flag, and `deletable()` guarantees one copy of each group survives. `disky-core/src/history.rs` saves and compares per-drive text snapshots of folders three levels deep and 10 MB or larger, in `%LOCALAPPDATA%\Disky\history\<letter>.txt`. `src/history_page.rs` records one after every scan and reloads the file each time the page is shown, so no history stays in memory. Sidebar page numbers are: 0 map, 1 largest, 2 forgotten, 3 duplicates, 4 history, 5 junk sweeper, 7 recycle bin, 8 settings (not built). Page 6 (Move to Another Disk) was dropped; its number stays unused.
 
 **Recycle Bin (page 7).** `disky-core/src/recycle.rs` reads `X:\$Recycle.Bin\<SID>\$I*` records directly. It handles both the v1 and v2 formats, restores by renaming the matching `$R*` item back to its original path, and purges by deleting it. `src/recycle_page.rs` lists only the current user's SID (from `admin::current_user_sid()`; never other users' bins), and empties the bin with `SHEmptyRecycleBinW`. The shared confirm dialog dispatches on `a.page`, and `confirm-button` sets its button text. Selections on this page are positions in the list, so they're cleared whenever it reloads.
 
@@ -87,6 +87,12 @@ The workspace has two crates.
 ### Memory decisions not to undo
 - Slint is built with `renderer-software` and default features off. The OpenGL/femtovg renderer loads the GPU driver into the process: 210 MB versus 29 MB, measured.
 - `[profile.release]` uses fat LTO, `codegen-units = 1`, `panic = "abort"` and `strip`.
+
+## Releases
+- `.cargo/config.toml` links the C runtime statically (`+crt-static`), so `disky-app.exe` needs no Visual C++ Redistributable. `tools/package.ps1` fails if the exe imports `VCRUNTIME140.dll`.
+- `build.rs` embeds the icon (`assets/disky.ico`) and VERSIONINFO via `embed-resource`, from a .rc generated in `OUT_DIR` with the crate version. The window icon is `assets/icon/disky-64.png`, embedded by slint-build (`EmbedFiles`).
+- `tools/package.ps1` writes `dist/` (git-ignored): a portable zip with `Disky.exe`, the installer from `installer/disky.iss` if Inno Setup is installed, and `SHA256SUMS.txt`. `.github/workflows/release.yml` runs it on `v*` tags. Never change the installer's `AppId`.
+- Regenerate the icon with `tools/make_icon.ps1`, then `python tools/make_ico.py`.
 
 ## Repository notes
 - `docs/design/disk-map-design.html` is the reference design mock-up. `docs/screenshots/` holds README images.
