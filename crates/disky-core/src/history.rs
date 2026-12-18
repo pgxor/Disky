@@ -215,7 +215,7 @@ mod tests {
 
     #[test]
     fn saves_loads_and_trims() {
-        let file = std::env::temp_dir().join(format!("disky-history-{}.txt", std::process::id()));
+        let file = crate::test_temp_dir().join(format!("disky-history-{}.txt", std::process::id()));
         let _ = std::fs::remove_file(&file);
         let a = snap(1, &[("Users", 50 * MB), (r"Users\me", 40 * MB)]);
         let b = snap(2, &[("Users", 60 * MB)]);

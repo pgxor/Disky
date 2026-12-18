@@ -255,8 +255,8 @@ toolchain (1.85 or newer, for the 2024 edition), and the Visual Studio Build
 Tools with the "Desktop development with C++" workload.
 
 ```powershell
-git clone https://github.com/your-name/disky.git
-cd disky
+git clone https://github.com/pgxor/Disky.git
+cd Disky
 cargo build --release
 ```
 
@@ -342,7 +342,6 @@ disky/
 ├─ tools/import_bleachbit.py   Converts BleachBit's cleaners to rules/bleachbit.ini
 ├─ data/images/          Screenshots used in this README
 └─ docs/
-   ├─ screenshots/
    └─ design/disk-map-design.html   The original HTML design mock-up
 ```
 

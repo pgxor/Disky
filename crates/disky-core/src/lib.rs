@@ -31,3 +31,13 @@ pub mod usn;
 pub mod volumes;
 
 pub use tree::{NONE, ROOT, Tree};
+
+/// The temp folder spelled out in full. `%TEMP%` can be a short name
+/// (`C:\Users\RUNNER~1\…`, as on GitHub's runners), which `safedel`'s checks
+/// rightly refuse: scans only ever produce full names.
+#[cfg(all(test, windows))]
+pub(crate) fn test_temp_dir() -> std::path::PathBuf {
+    let real = std::fs::canonicalize(std::env::temp_dir()).unwrap();
+    let real = real.to_string_lossy();
+    real.strip_prefix(r"\\?\").unwrap_or(&real).into()
+}

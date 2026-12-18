@@ -468,7 +468,7 @@ mod tests {
 
     #[test]
     fn links_identical_copies_only() {
-        let dir = std::env::temp_dir().join(format!("disky-link-{}", std::process::id()));
+        let dir = crate::test_temp_dir().join(format!("disky-link-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let data: Vec<u8> = (0..300_000u32).map(|i| (i % 253) as u8).collect();
@@ -498,7 +498,7 @@ mod tests {
 
     #[test]
     fn finds_identical_folders() {
-        let dir = std::env::temp_dir().join(format!("disky-dfolders-{}", std::process::id()));
+        let dir = crate::test_temp_dir().join(format!("disky-dfolders-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         // a and b are copies; c has the same names and sizes but one byte differs.
         let files = [("x.bin", vec![1u8; 5000]), ("sub/y.txt", b"hello".to_vec())];
@@ -557,7 +557,7 @@ mod tests {
 
     #[test]
     fn finds_copies_but_not_lookalikes_or_hard_links() {
-        let dir = std::env::temp_dir().join(format!("disky-dupes-{}", std::process::id()));
+        let dir = crate::test_temp_dir().join(format!("disky-dupes-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let big: Vec<u8> = (0..400_000u32).map(|i| (i % 251) as u8).collect();
         let mut middle_differs = big.clone();

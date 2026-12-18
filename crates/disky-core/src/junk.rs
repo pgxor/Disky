@@ -486,8 +486,9 @@ impl Env {
     pub fn with_keep(mut self, paths: &[String]) -> Env {
         self.keep = paths
             .iter()
-            .map(|p| p.trim().trim_end_matches('\\').to_lowercase())
+            .map(|p| p.trim().trim_end_matches('\\'))
             .filter(|p| !p.is_empty())
+            .flat_map(spellings)
             .collect();
         self
     }
@@ -588,6 +589,38 @@ fn normalize(s: &str) -> String {
             continue;
         }
         out.push(c);
+    }
+    out
+}
+
+/// `dir` in lower case, as written and as Windows really spells it. Files
+/// are found under their real paths, so a folder to keep that is written
+/// with a short name (`%TEMP%` can be `C:\Users\LONGNA~1\…`) or through a
+/// junction would otherwise never match them. Only the part that exists and
+/// has no wildcards can be looked up; the rest is kept as written.
+fn spellings(dir: &str) -> Vec<String> {
+    let mut out = vec![dir.to_lowercase()];
+    let fixed = match dir.find(['*', '?']) {
+        Some(i) => dir[..i].rfind('\\').map_or("", |i| &dir[..i]),
+        None => dir,
+    };
+    // Needs a full path: "C:" alone means the current folder on C.
+    for known in Path::new(fixed).ancestors().filter(|p| p.has_root()) {
+        if let Ok(real) = fs::canonicalize(known) {
+            let real = display(&real).to_lowercase();
+            let known = known.to_string_lossy();
+            let rest = dir[known.len()..].trim_start_matches('\\').to_lowercase();
+            let real = real.trim_end_matches('\\');
+            let full = if rest.is_empty() {
+                real.to_string()
+            } else {
+                format!(r"{real}\{rest}")
+            };
+            if !out.contains(&full) {
+                out.push(full);
+            }
+            break;
+        }
     }
     out
 }
@@ -770,15 +803,16 @@ impl Rule<'_> {
             }
             let path_kind = parts[0].eq_ignore_ascii_case("PATH");
             for p in env.expand(parts[1]) {
-                let dir = p.trim_end_matches('\\');
-                if parts.len() >= 3 {
-                    for f in parts[2].split(';').filter(|f| !f.is_empty()) {
-                        out.push(format!(r"{dir}\{f}").to_lowercase());
-                    }
-                } else {
-                    out.push(dir.to_lowercase());
-                    if path_kind || p.ends_with('\\') {
-                        out.push(format!(r"{dir}\*").to_lowercase());
+                for dir in spellings(p.trim_end_matches('\\')) {
+                    if parts.len() >= 3 {
+                        for f in parts[2].split(';').filter(|f| !f.is_empty()) {
+                            out.push(format!(r"{dir}\{f}").to_lowercase());
+                        }
+                    } else {
+                        if path_kind || p.ends_with('\\') {
+                            out.push(format!(r"{dir}\*"));
+                        }
+                        out.push(dir);
                     }
                 }
             }
@@ -1155,6 +1189,34 @@ mod tests {
         assert!(env.expand(r"%Unknown%\x").is_empty());
     }
 
+    #[test]
+    fn spells_out_links_in_folders_to_keep() {
+        let root = crate::test_temp_dir().join(format!("disky-spell-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let (real, link) = (root.join("real"), root.join("link"));
+        fs::create_dir_all(real.join("sub")).unwrap();
+        let made = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(&link)
+            .arg(&real)
+            .output()
+            .is_ok_and(|o| o.status.success());
+        if made {
+            let low = |p: &Path, rest: &str| format!("{}{rest}", p.display()).to_lowercase();
+            for rest in ["", r"\sub", r"\missing\x", r"\su*\x", r"\*"] {
+                assert_eq!(
+                    spellings(&format!("{}{rest}", link.display())),
+                    [low(&link, rest), low(&real, rest)]
+                );
+            }
+            fs::remove_dir(&link).unwrap();
+        }
+        assert_eq!(spellings("C:"), ["c:"]);
+        assert_eq!(spellings("relative"), ["relative"]);
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    // `temp_dir()` as it is, short name or not: excludes must work with both.
     #[test]
     fn scans_and_cleans() {
         let root = std::env::temp_dir().join(format!("disky-junk-test-{}", std::process::id()));

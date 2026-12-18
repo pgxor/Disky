@@ -6,7 +6,7 @@ members = ["crates/disky-core", "crates/disky-app"]
 version = "0.1.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
-repository = "https://github.com/your-name/disky"
+repository = "https://github.com/pgxor/Disky"
 
 # Debug builds: our code stays debuggable, dependencies (Slint, rayon) run fast.
 [profile.dev]

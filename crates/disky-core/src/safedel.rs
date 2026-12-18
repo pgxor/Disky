@@ -306,7 +306,7 @@ mod tests {
 
     #[test]
     fn sees_a_folder_swapped_for_a_junction() {
-        let root = std::env::temp_dir().join(format!("disky-trash-{}", std::process::id()));
+        let root = crate::test_temp_dir().join(format!("disky-trash-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let (a, b) = (root.join("a"), root.join("b"));
         std::fs::create_dir_all(&a).unwrap();
@@ -333,7 +333,7 @@ mod tests {
 
     #[test]
     fn writes_only_where_it_should() {
-        let root = std::env::temp_dir().join(format!("disky-write-{}", std::process::id()));
+        let root = crate::test_temp_dir().join(format!("disky-write-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         let (dir, victim) = (root.join("dir"), root.join("victim"));
         fs::create_dir_all(&dir).unwrap();
@@ -369,7 +369,7 @@ mod tests {
 
     #[test]
     fn deletes_files_and_empty_folders_but_not_through_a_junction() {
-        let root = std::env::temp_dir().join(format!("disky-safedel-{}", std::process::id()));
+        let root = crate::test_temp_dir().join(format!("disky-safedel-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         let real = root.join("real");
         let victim = root.join("victim");

@@ -147,6 +147,6 @@ Programs without admin rights can write to the places Disky reads and cleans (`%
 - Regenerate the icon with `tools/make_icon.ps1`, then `python tools/make_ico.py`.
 
 ## Repository notes
-- `docs/design/disk-map-design.html` is the reference design mock-up. `docs/screenshots/` holds README images.
+- `docs/design/disk-map-design.html` is the reference design mock-up. `data/images/` holds the README screenshots.
 - The root files `ss.png`, `disk-map.webp` and `disk-map-design.html` are git-ignored working copies. `disk-map.webp` shows another product and must not be published.
-- `repository` in the root `Cargo.toml` and the clone URL in `README.md` still say `your-name`. The owner will fill them in.
+- The repository is `https://github.com/pgxor/Disky`. The URL appears in the root `Cargo.toml` (shown in About), `installer/disky.iss` and `README.md`.

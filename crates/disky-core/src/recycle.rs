@@ -368,7 +368,7 @@ mod tests {
 
     #[test]
     fn restores_beside_an_existing_file_and_purges() {
-        let dir = std::env::temp_dir().join(format!("disky-bin-{}", std::process::id()));
+        let dir = crate::test_temp_dir().join(format!("disky-bin-{}", std::process::id()));
         let bin = dir.join("bin");
         fs::create_dir_all(&bin).unwrap();
         let original = dir.join("docs").join("note.txt");
