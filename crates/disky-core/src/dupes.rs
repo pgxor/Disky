@@ -35,14 +35,29 @@ const READERS: usize = 4;
 
 type Hash = [u8; 32];
 
+/// Files whose contents aren't on this disk: OneDrive "online-only" and
+/// other cloud placeholders, and offline files. Reading one would make
+/// Windows download all of it, so they are never compared.
+const NOT_LOCAL: u32 = 0x0040_0000 // FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS
+    | 0x0004_0000 // FILE_ATTRIBUTE_RECALL_ON_OPEN
+    | 0x1000; // FILE_ATTRIBUTE_OFFLINE
+
 fn open(path: &str) -> io::Result<File> {
+    use std::os::windows::fs::MetadataExt;
     const FILE_SHARE_ALL: u32 = 0x1 | 0x2 | 0x4;
     const FILE_FLAG_SEQUENTIAL_SCAN: u32 = 0x0800_0000;
-    std::fs::OpenOptions::new()
+    let f = std::fs::OpenOptions::new()
         .read(true)
         .share_mode(FILE_SHARE_ALL)
         .custom_flags(FILE_FLAG_SEQUENTIAL_SCAN)
-        .open(path)
+        .open(path)?;
+    // Opening doesn't download a placeholder; reading would.
+    if f.metadata()?.file_attributes() & NOT_LOCAL != 0 {
+        return Err(io::Error::other(
+            "cloud placeholder: contents not on this disk",
+        ));
+    }
+    Ok(f)
 }
 
 /// The volume serial number and file index together name the file itself,

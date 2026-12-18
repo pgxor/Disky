@@ -124,9 +124,104 @@ fn free_path(original: &Path) -> PathBuf {
     unreachable!()
 }
 
+/// Top-level folders a restore never writes into.
+const SYSTEM_DIRS: [&str; 12] = [
+    "windows",
+    "program files",
+    "program files (x86)",
+    "programdata",
+    "system volume information",
+    "recovery",
+    "boot",
+    "efi",
+    "config.msi",
+    "msocache",
+    "perflogs",
+    "windows.old",
+];
+
+/// Where a restore may write `original`, or why not.
+///
+/// The `$I` record lives in the user's own Recycle Bin folder, so any program
+/// the user runs, even without administrator rights, could rewrite the path
+/// in it. Disky runs as administrator, so it must not write anywhere the user
+/// couldn't: only plain paths on the same drive as the bin, outside Windows,
+/// program and system folders and other users' profiles, checked after
+/// following any links in the folders that already exist.
+pub fn restore_target(original: &str, bin: &Path, profile: Option<&Path>) -> io::Result<PathBuf> {
+    let refuse = |why: &str| io::Error::new(io::ErrorKind::PermissionDenied, why.to_string());
+    let bin_drive = bin
+        .to_str()
+        .map(|b| b.trim_start_matches(r"\\?\"))
+        .and_then(|b| b.chars().next())
+        .map(|c| c.to_ascii_uppercase());
+    let b = original.as_bytes();
+    if b.len() < 4
+        || !b[0].is_ascii_alphabetic()
+        || b[1] != b':'
+        || b[2] != b'\\'
+        || Some((b[0] as char).to_ascii_uppercase()) != bin_drive
+    {
+        return Err(refuse("not a path on this drive"));
+    }
+    let parts: Vec<&str> = original[3..].split(['\\', '/']).collect();
+    if parts.iter().any(|p| {
+        p.is_empty() || *p == "." || *p == ".." || p.contains(':') || p.ends_with(['.', ' '])
+    }) {
+        return Err(refuse("not a plain path"));
+    }
+    if parts.len() < 2 {
+        return Err(refuse("Disky doesn't restore files into the drive's root"));
+    }
+    // Follow links in the part that exists, then check where it really leads.
+    let mut real = PathBuf::from(&original[..3]);
+    let mut rest = 0;
+    for (i, p) in parts.iter().enumerate() {
+        let next = real.join(p);
+        if fs::symlink_metadata(&next).is_err() {
+            break;
+        }
+        real = fs::canonicalize(&next)?;
+        rest = i + 1;
+    }
+    let real_s = real
+        .to_string_lossy()
+        .trim_start_matches(r"\\?\")
+        .to_string();
+    let mut full = PathBuf::from(&real_s);
+    for p in &parts[rest..] {
+        full.push(p);
+    }
+    let full_s = full.to_string_lossy().to_lowercase();
+    if full_s.as_bytes().first().map(|c| c.to_ascii_uppercase()) != bin_drive.map(|c| c as u8) {
+        return Err(refuse("leads to another drive"));
+    }
+    let comps: Vec<&str> = full_s[3..].split('\\').filter(|c| !c.is_empty()).collect();
+    let top = comps.first().copied().unwrap_or("");
+    if top.starts_with('$') || SYSTEM_DIRS.contains(&top) {
+        return Err(refuse("a Windows or program folder"));
+    }
+    if top == "users" {
+        let own = profile
+            .and_then(|p| p.file_name())
+            .map(|n| n.to_string_lossy().to_lowercase());
+        match comps.get(1) {
+            Some(&"public") => {}
+            Some(u) if Some(u.to_string()) == own => {}
+            _ => return Err(refuse("another user's folder")),
+        }
+        if comps.len() < 3 {
+            return Err(refuse("not inside a profile folder"));
+        }
+    }
+    Ok(full)
+}
+
 /// Moves an item back where it came from. Returns where it ended up.
 pub fn restore(item: &Item) -> io::Result<PathBuf> {
-    let target = free_path(Path::new(&item.original));
+    let profile = std::env::var_os("USERPROFILE").map(PathBuf::from);
+    let original = restore_target(&item.original, &item.info, profile.as_deref())?;
+    let target = free_path(&original);
     if let Some(parent) = target.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -137,6 +232,10 @@ pub fn restore(item: &Item) -> io::Result<PathBuf> {
 
 fn clear_readonly(p: &Path) {
     if let Ok(meta) = fs::symlink_metadata(p) {
+        // Never through a link: that would change a file outside the bin.
+        if meta.file_type().is_symlink() {
+            return;
+        }
         let mut perm = meta.permissions();
         if perm.readonly() {
             #[allow(clippy::permissions_set_readonly_false)]
@@ -206,6 +305,29 @@ mod tests {
         );
         assert_eq!(parse_info(&[1, 2, 3]), None);
         assert_eq!(parse_info(&record(7, 1, 1, "x")), None);
+    }
+
+    #[test]
+    fn refuses_restores_a_planted_record_could_abuse() {
+        let bin = Path::new(r"C:\$Recycle.Bin\S-1-5-21-1\$IABC.dll");
+        let me = Some(Path::new(r"C:\Users\me"));
+        let no = |p: &str| assert!(restore_target(p, bin, me).is_err(), "{p} was allowed");
+        no(r"C:\Windows\System32\evil.dll");
+        no(r"c:\program files\App\x.exe");
+        no(r"C:\ProgramData\Microsoft\x.dll");
+        no(r"C:\Users\other\Desktop\x.txt");
+        no(r"C:\Users\me");
+        no(r"C:\evil.dll");
+        no(r"C:\Users\me\..\..\Windows\x.dll");
+        no(r"C:\Users\me\doc.txt:stream");
+        no(r"D:\Data\x.txt");
+        no(r"\\server\share\x.txt");
+        no(r"C:\$Recycle.Bin\x");
+        no(r"C:\Windows.\x.dll");
+        let ok = |p: &str| assert!(restore_target(p, bin, me).is_ok(), "{p} was refused");
+        ok(r"C:\Users\me\Downloads\setup.exe");
+        ok(r"C:\Users\Public\Documents\a.txt");
+        ok(r"C:\Games\save.dat");
     }
 
     #[test]

@@ -33,7 +33,6 @@ pub const BLEACHBIT_RULES: &str = include_str!("../rules/bleachbit.ini");
 pub const WINAPP2_RULES: &str = include_str!("../rules/winapp2.ini");
 
 const REPARSE_POINT: u32 = 0x400;
-const READONLY: u32 = 0x1;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum Group {
@@ -1020,16 +1019,16 @@ pub fn clean(
                 env,
                 cancel,
                 &mut |path, _, md| {
-                    if delete_file(path, md) {
+                    if delete_file(path) {
                         files.fetch_add(1, Ordering::Relaxed);
                         bytes.fetch_add(md.len(), Ordering::Relaxed);
                     } else if path.exists() {
                         failed.fetch_add(1, Ordering::Relaxed);
                     }
                 },
-                // Only empty folders go: remove_dir refuses the others.
+                // Only empty folders go: a full one can't be deleted.
                 &mut |d| {
-                    let _ = fs::remove_dir(d);
+                    crate::safedel::delete_exact(d);
                 },
             );
         }
@@ -1042,19 +1041,10 @@ pub fn clean(
     }
 }
 
-fn delete_file(path: &Path, md: &fs::Metadata) -> bool {
-    if fs::remove_file(path).is_ok() {
-        return true;
-    }
-    if md.file_attributes() & READONLY != 0 {
-        let mut p = md.permissions();
-        #[allow(clippy::permissions_set_readonly_false)]
-        p.set_readonly(false);
-        if fs::set_permissions(path, p).is_ok() {
-            return fs::remove_file(path).is_ok();
-        }
-    }
-    false
+/// Deletes one matched file, read-only or not, but only where it was found:
+/// never through a folder swapped for a link since (see `safedel`).
+fn delete_file(path: &Path) -> bool {
+    crate::safedel::delete_exact(path)
 }
 
 #[cfg(test)]

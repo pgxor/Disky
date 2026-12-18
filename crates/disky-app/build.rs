@@ -11,6 +11,10 @@ fn main() {
         // ask for elevation (UAC) every time the program starts.
         println!("cargo:rustc-link-arg-bins=/MANIFEST:EMBED");
         println!("cargo:rustc-link-arg-bins=/MANIFESTUAC:level='requireAdministrator'");
+        // Disky runs as administrator, often from the Downloads folder: the
+        // DLLs it imports must come from System32 only, never from a DLL
+        // planted beside the exe (0x800 = LOAD_LIBRARY_SEARCH_SYSTEM32).
+        println!("cargo:rustc-link-arg-bins=/DEPENDENTLOADFLAG:0x800");
 
         // The icon and the version details File Explorer shows.
         println!("cargo:rerun-if-changed=assets/disky.ico");

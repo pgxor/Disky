@@ -165,6 +165,10 @@ pub fn step(ui: &AppWindow, a: &mut App, forward: bool) {
 
 /// A click on a row (or a Ctrl+click on a tile).
 pub fn click(ui: &AppWindow, a: &mut App, n: u32, ctrl: bool, shift: bool) {
+    // Node numbers come from the UI: never trust one that isn't in the tree.
+    if !a.tree.as_ref().is_some_and(|t| t.is_alive(n)) {
+        return;
+    }
     a.nav.note.clear();
     if ctrl {
         if !a.nav.marked.remove(&n) {
@@ -532,7 +536,7 @@ fn targets(a: &App, t: &Tree, n: u32) -> Vec<u32> {
 }
 
 pub fn open_menu(ui: &AppWindow, a: &mut App, n: u32, x: f32, y: f32) {
-    if a.tree.is_none() || a.scanning || n == NONE {
+    if a.scanning || !a.tree.as_ref().is_some_and(|t| t.is_alive(n)) {
         return;
     }
     // Right-clicking outside the selection selects just that item.

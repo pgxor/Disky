@@ -16,7 +16,10 @@ use windows_sys::Win32::UI::Shell::{
 /// With `permanent` the files are deleted for good instead (Settings >
 /// Files & deleting > Delete permanently).
 pub fn remove(paths: &[String], permanent: bool) -> Vec<bool> {
-    let existing: Vec<&String> = paths.iter().filter(|p| Path::new(p).exists()).collect();
+    let existing: Vec<&String> = paths
+        .iter()
+        .filter(|p| Path::new(p).exists() && disky_core::safedel::same_place(p))
+        .collect();
     if existing.is_empty() {
         return vec![false; paths.len()];
     }

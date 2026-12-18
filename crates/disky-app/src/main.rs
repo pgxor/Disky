@@ -176,6 +176,13 @@ fn now_unix() -> i64 {
 }
 
 fn main() -> Result<(), slint::PlatformError> {
+    // DLLs loaded from here on come from System32 only (see build.rs).
+    // SAFETY: a plain flag; no DLL directories are being used.
+    unsafe {
+        windows_sys::Win32::System::LibraryLoader::SetDefaultDllDirectories(
+            windows_sys::Win32::System::LibraryLoader::LOAD_LIBRARY_SEARCH_SYSTEM32,
+        );
+    }
     if !admin::is_elevated() {
         admin::show_error(
             "Disky",
@@ -362,6 +369,9 @@ fn wire_callbacks(ui: &AppWindow) {
         with_app(|a| {
             let Some(t) = &a.tree else { return };
             let n = node as u32;
+            if !t.is_alive(n) {
+                return;
+            }
             let zoomable = t.node(n).is_dir() && t.node(n).first_child != NONE && n != a.view;
             if zoomable {
                 map_page::go(&ui, a, n);
@@ -492,6 +502,7 @@ fn wire_callbacks(ui: &AppWindow) {
                 }
                 run_search(a);
                 map_page::clear_marks(a);
+                refresh_rows(&ui, a);
                 refresh_selection(&ui, a);
                 map_page::scroll_to_focus(&ui, a);
             });
@@ -712,9 +723,50 @@ pub(crate) fn refresh_view(ui: &AppWindow, a: &mut App) {
     refresh_status(ui, a);
 }
 
+/// After the selection changed (and nothing else): updates the highlight of
+/// the rows and tiles already shown, in place. Rebuilding them would sort the
+/// folder again, lay out the whole map and, on the Age, Kind and Size heat
+/// pages, re-analyse the folder: tens of milliseconds per arrow key.
 pub(crate) fn refresh_selection(ui: &AppWindow, a: &App) {
-    refresh_rows(ui, a);
-    refresh_tiles(ui, a);
+    use slint::Model;
+    let Some(t) = &a.tree else {
+        refresh_rows(ui, a);
+        refresh_status(ui, a);
+        return;
+    };
+    let rows = ui.get_rows();
+    let up = has_up_row(a) as usize;
+    for i in 0..rows.row_count() {
+        let Some(mut r) = rows.row_data(i) else {
+            continue;
+        };
+        if r.up {
+            continue;
+        }
+        let n = r.node as u32;
+        let (sel, focus) = (a.nav.marked.contains(&n), n == a.selected);
+        if r.selected != sel || r.focus != focus {
+            r.selected = sel;
+            r.focus = focus;
+            rows.set_row_data(i, r);
+        }
+    }
+    let (footer, marked) = map_page::footer(a, t, rows.row_count().saturating_sub(up));
+    ui.set_table_footer(footer.into());
+    ui.set_marked_text(marked.into());
+    ui.set_marked_count(a.nav.marked.len() as i32);
+
+    let tiles = ui.get_tiles();
+    for i in 0..tiles.row_count() {
+        let Some(mut tl) = tiles.row_data(i) else {
+            continue;
+        };
+        let sel = !tl.other && a.nav.marked.contains(&(tl.node as u32));
+        if tl.selected != sel {
+            tl.selected = sel;
+            tiles.set_row_data(i, tl);
+        }
+    }
     refresh_status(ui, a);
 }
 

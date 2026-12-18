@@ -36,14 +36,21 @@ pub fn deletable(a: &App) -> Vec<u32> {
     let Some(groups) = &a.dupes.groups else {
         return Vec::new();
     };
+    let Some(t) = &a.tree else {
+        return Vec::new();
+    };
     let mut out = Vec::new();
     for g in groups {
-        let ticked: Vec<u32> = g
+        // Copies deleted since the search (from the Disk Map, or by another
+        // program while Disky follows changes) don't count as kept.
+        let alive: Vec<u32> = g.iter().copied().filter(|&n| t.is_alive(n)).collect();
+        let (ticked, kept): (Vec<u32>, Vec<u32>) =
+            alive.iter().partition(|n| a.checked.contains(n));
+        // At least one copy that isn't deleted must still be on the disk.
+        let survives = kept
             .iter()
-            .copied()
-            .filter(|n| a.checked.contains(n))
-            .collect();
-        if ticked.len() < g.len() {
+            .any(|&n| std::path::Path::new(&crate::with_volume_root(t.path(n))).is_file());
+        if survives {
             out.extend(ticked);
         }
     }
@@ -53,11 +60,12 @@ pub fn deletable(a: &App) -> Vec<u32> {
 /// Rebuilds the page from the state.
 pub fn push(ui: &AppWindow, a: &mut App) {
     // Files moved to the Recycle Bin leave their groups; a group of one is done.
-    if let Some(groups) = &mut a.dupes.groups {
+    if let (Some(groups), Some(t)) = (&mut a.dupes.groups, &a.tree) {
         for g in groups.iter_mut() {
-            g.retain(|n| !a.removed.contains(n));
+            g.retain(|&n| !a.removed.contains(&n) && t.is_alive(n));
         }
         groups.retain(|g| g.len() > 1);
+        a.checked.retain(|&n| t.is_alive(n));
     }
     ui.set_dup_running(a.dupes.running);
     ui.set_dup_searched(a.dupes.groups.is_some());

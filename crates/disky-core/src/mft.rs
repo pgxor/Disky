@@ -26,6 +26,10 @@ const ATTR_STANDARD_INFORMATION: u32 = 0x10;
 const ATTR_FILE_NAME: u32 = 0x30;
 const ATTR_DATA: u32 = 0x80;
 const ATTR_END: u32 = 0xFFFF_FFFF;
+/// The smallest attribute: its common header (resident form).
+const ATTR_MIN: usize = 0x18;
+/// A non-resident attribute's header, up to the run list.
+const NONRES_MIN: usize = 0x40;
 /// Filename namespace used only for old 8.3 short names.
 const NAMESPACE_DOS: u8 = 2;
 
@@ -93,7 +97,8 @@ pub fn scan(letter: char, progress: &(dyn Fn(f32) + Sync)) -> io::Result<Tree> {
         .share_mode(0x1 | 0x2 | 0x4) // read | write | delete
         .open(format!(r"\\.\{letter}:"))?;
     let vol = read_layout(&mut file)?;
-    let total_records = (vol.mft_bytes / vol.record_size as u64) as usize;
+    // Node numbers are u32, and NONE is reserved.
+    let total_records = (vol.mft_bytes / vol.record_size as u64).min(NONE as u64 - 1) as usize;
     let rs = vol.record_size;
 
     // A reader thread streams the table in big blocks while this thread parses.
@@ -103,9 +108,12 @@ pub fn scan(letter: char, progress: &(dyn Fn(f32) + Sync)) -> io::Result<Tree> {
     let reader = thread::spawn(move || -> io::Result<()> {
         let mut left = mft_bytes;
         for (lcn, clusters) in runs {
-            let mut run_left = (clusters * cluster).min(left);
+            let mut run_left = clusters.saturating_mul(cluster).min(left);
             if let Some(lcn) = lcn {
-                file.seek(SeekFrom::Start(lcn * cluster))?;
+                let at = lcn
+                    .checked_mul(cluster)
+                    .ok_or_else(|| invalid("$MFT run out of range"))?;
+                file.seek(SeekFrom::Start(at))?;
             }
             while run_left > 0 {
                 let n = run_left.min(CHUNK as u64) as usize;
@@ -166,28 +174,39 @@ fn read_layout(file: &mut File) -> io::Result<Volume> {
     if &boot[3..11] != b"NTFS    " {
         return Err(invalid("not an NTFS volume"));
     }
+    let bad = || invalid("unexpected NTFS boot sector values");
     let bps = u16le(&boot, 0x0B) as u64;
+    if !(256..=4096).contains(&bps) {
+        return Err(bad());
+    }
     let spc_raw = boot[0x0D];
+    // Values over 0x80 are a power of two: 2^(256 - value). Clusters are at most 2 MB.
     let spc = if spc_raw > 0x80 {
-        1u64 << (256 - spc_raw as u32)
+        1u64.checked_shl(256 - spc_raw as u32).ok_or_else(bad)?
     } else {
         spc_raw as u64
     };
     let cluster = bps * spc;
+    if cluster == 0 || cluster > 2 << 20 {
+        return Err(bad());
+    }
+    let volume_bytes = u64le(&boot, 0x28).saturating_mul(bps);
     let mft_lcn = u64le(&boot, 0x30);
     let cpr = boot[0x40] as i8;
     let record_size = if cpr > 0 {
         cpr as u64 * cluster
     } else {
-        1u64 << (-(cpr as i32))
+        1u64.checked_shl(-(cpr as i32) as u32).ok_or_else(bad)?
     } as usize;
-    if bps == 0 || cluster == 0 || !(256..=65536).contains(&record_size) {
-        return Err(invalid("unexpected NTFS boot sector values"));
+    if !(256..=65536).contains(&record_size) {
+        return Err(bad());
     }
 
     let read_len = record_size.div_ceil(bps as usize) * bps as usize;
     let mut rec0 = vec![0u8; read_len];
-    file.seek(SeekFrom::Start(mft_lcn * cluster))?;
+    file.seek(SeekFrom::Start(
+        mft_lcn.checked_mul(cluster).ok_or_else(bad)?,
+    ))?;
     file.read_exact(&mut rec0)?;
     let rec0 = &mut rec0[..record_size];
     if &rec0[0..4] != b"FILE" || !apply_fixup(rec0) {
@@ -199,12 +218,20 @@ fn read_layout(file: &mut File) -> io::Result<Volume> {
     while a + 16 <= used {
         let ty = u32le(rec0, a);
         let len = u32le(rec0, a + 4) as usize;
-        if ty == ATTR_END || len < 16 || a + len > used {
+        if ty == ATTR_END || len < ATTR_MIN || a + len > used {
             break;
         }
-        if ty == ATTR_DATA && rec0[a + 8] != 0 && rec0[a + 9] == 0 {
-            let runs = decode_runs(&rec0[a + u16le(rec0, a + 0x20) as usize..a + len]);
+        if ty == ATTR_DATA && rec0[a + 8] != 0 && rec0[a + 9] == 0 && len >= NONRES_MIN {
+            let runs_at = a + u16le(rec0, a + 0x20) as usize;
+            if runs_at >= a + len {
+                break;
+            }
+            let runs = decode_runs(&rec0[runs_at..a + len]);
             let mft_bytes = u64le(rec0, a + 0x30);
+            // A damaged length must not make the scan allocate without limit.
+            if mft_bytes == 0 || (volume_bytes > 0 && mft_bytes > volume_bytes) {
+                return Err(invalid("$MFT size out of range"));
+            }
             return Ok(Volume {
                 cluster,
                 record_size,
@@ -326,7 +353,9 @@ fn parse_record(
     while a + 16 <= used {
         let ty = u32le(rec, a);
         let len = u32le(rec, a + 4) as usize;
-        if ty == ATTR_END || len < 16 || a + len > used {
+        // Every attribute has at least its 0x18-byte header; reading a
+        // shorter one would run past the record on a damaged table.
+        if ty == ATTR_END || len < ATTR_MIN || a + len > used {
             break;
         }
         let end = a + len;
@@ -365,7 +394,7 @@ fn parse_record(
                 if !non_resident {
                     // Small file stored inside the MFT record itself.
                     r.logical += u32le(rec, a + 0x10) as u64;
-                } else if len >= 0x40 {
+                } else if len >= NONRES_MIN {
                     // Size on disk = the clusters really allocated, summed over
                     // every piece of the stream. The header's "allocated size"
                     // can't be trusted for this: $BadClus:$Bad, for example,
@@ -442,6 +471,59 @@ fn build_tree(letter: char, recs: &[Rec], names: &[u16]) -> Tree {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A record that ends right after a 16-byte attribute header used to
+    /// read past its end. Damaged records must be skipped, never panic.
+    #[test]
+    fn damaged_records_dont_panic() {
+        let rs = 1024;
+        let mut seed = 0x1234_5678_u64;
+        let mut recs = vec![EMPTY; 64];
+        let mut names = Vec::new();
+        for i in 0..20_000 {
+            let mut rec = vec![0u8; rs];
+            rec[0..4].copy_from_slice(b"FILE");
+            // A valid fixup array, so parsing gets past it.
+            rec[4..6].copy_from_slice(&0x30u16.to_le_bytes());
+            rec[6..8].copy_from_slice(&3u16.to_le_bytes());
+            rec[0x16] = 1;
+            for b in rec.iter_mut().skip(0x38) {
+                seed ^= seed << 13;
+                seed ^= seed >> 7;
+                seed ^= seed << 17;
+                *b = seed as u8;
+            }
+            // Attributes start near the end on some records.
+            let first = if i % 3 == 0 { rs - 16 - (i % 40) } else { 0x38 };
+            rec[0x14..0x16].copy_from_slice(&(first as u16).to_le_bytes());
+            rec[0x18..0x1C].copy_from_slice(&(rs as u32).to_le_bytes());
+            rec[0x20..0x28].fill(0);
+            for k in 1..3 {
+                rec[k * 512 - 2] = rec[0x30];
+                rec[k * 512 - 1] = rec[0x31];
+            }
+            parse_record(&mut rec, i % 64, 4096, &mut recs, &mut names);
+        }
+        // The exact case: a 16-byte attribute ending the record, for each kind read.
+        for ty in [ATTR_STANDARD_INFORMATION, ATTR_FILE_NAME, ATTR_DATA] {
+            let mut rec = vec![0u8; rs];
+            rec[0..4].copy_from_slice(b"FILE");
+            rec[4..6].copy_from_slice(&0x30u16.to_le_bytes());
+            rec[6..8].copy_from_slice(&3u16.to_le_bytes());
+            rec[0x16] = 1;
+            let a = rs - 16;
+            rec[0x14..0x16].copy_from_slice(&(a as u16).to_le_bytes());
+            rec[0x18..0x1C].copy_from_slice(&(rs as u32).to_le_bytes());
+            rec[a..a + 4].copy_from_slice(&ty.to_le_bytes());
+            rec[a + 4..a + 8].copy_from_slice(&16u32.to_le_bytes());
+            // The fixup check reads the record's last two bytes.
+            rec[0x30] = rec[510];
+            rec[0x31] = rec[511];
+            rec[1022] = rec[0x30];
+            rec[1023] = rec[0x31];
+            parse_record(&mut rec, 0, 4096, &mut recs, &mut names);
+        }
+    }
 
     #[test]
     fn decodes_run_lists() {
