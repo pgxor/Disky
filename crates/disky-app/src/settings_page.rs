@@ -906,6 +906,13 @@ fn all_rows(a: &App) -> Vec<(i32, SettingRow)> {
         10,
         info("Disky", format!("Version {}", env!("CARGO_PKG_VERSION"))),
     );
+    add(10, heading("What Disky is", ABOUT));
+    add(10, info("Created by", AUTHOR.into()));
+    add(
+        10,
+        action("copy_email", "Contact", AUTHOR_EMAIL, "Copy email", false),
+    );
+    add(10, heading("Details", ""));
     add(
         10,
         info(
@@ -957,6 +964,18 @@ fn all_rows(a: &App) -> Vec<(i32, SettingRow)> {
     );
     v
 }
+
+const AUTHOR: &str = "Parjanya Gala";
+const AUTHOR_EMAIL: &str = "parjanya.gala@gmail.com";
+
+/// What Disky is, shown at the top of the About section.
+const ABOUT: &str = "Disky shows what is filling your drives and helps you free the space. \
+It reads the NTFS file table directly, so a whole drive takes seconds to scan, and draws every folder \
+on a map you can click into. From there you can find your largest, forgotten and duplicate files, see \
+what has grown since earlier scans, sweep junk left by Windows and your programs, restore or empty the \
+Recycle Bin, and shrink the space Windows uses behind the scenes.\n\n\
+It is written in Rust to be fast and light on memory. Disky is free and open source, with no ads, \
+no telemetry and no network connections: everything it learns about your files stays on this PC.";
 
 /// Third-party code built into Disky.exe.
 const LICENCES: &[(&str, &str)] = &[
@@ -1230,6 +1249,13 @@ fn run_action(ui: &AppWindow, a: &mut App, key: &str) -> bool {
             a.files_note = "Saved scans deleted.".into();
         }
         "open_rules" => crate::junk_page::open_rules_file(),
+        "copy_email" => {
+            a.files_note = if crate::shell::copy(AUTHOR_EMAIL) {
+                "Copied the email address.".into()
+            } else {
+                "Couldn't copy: another program is using the clipboard.".into()
+            };
+        }
         "explorer_menu" => {
             a.files_note = if crate::explorer_menu::is_added() {
                 crate::explorer_menu::remove();

@@ -2,19 +2,22 @@
 
 # Disky
 
-**See where your disk space went, in seconds.**
+**See where your disk space went, then get it back.**
 
-A fast, beautiful disk space analyzer for Windows, written in pure Rust.
-Disky reads your drive's NTFS file table directly, scans a whole disk in a few
-seconds and draws it as a colourful map you can click into, while using less
-memory than a browser tab.
+A private, open-source disk space analyzer and cleaner for Windows, built in Rust.
+Disky reads the NTFS file table directly, scans a whole drive in seconds, and
+uses about 14 MB of memory after scanning a million files.
+
+**No ads · No telemetry · No network connections · No account**
 
 [![License: GPL v3](https://img.shields.io/badge/license-GPL--3.0-6D4AFF.svg)](LICENSE)
 ![Platform: Windows 10 | 11](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-2563EB.svg)
 ![Rust 2024](https://img.shields.io/badge/rust-2024%20edition-B45309.svg)
 ![UI: Slint](https://img.shields.io/badge/UI-Slint-0F766E.svg)
 
-![Disky's Disk Map: a folder table next to a nested, colour-coded treemap of drive C:](docs/screenshots/disk-map.png)
+[Download](#download) · [Screenshots](#screenshots) · [Features](#features) · [Disky and BleachBit](#disky-and-bleachbit) · [FAQ](#faq)
+
+![Disky's Disk Map: a folder table next to a nested, colour-coded treemap of C:\Windows](data/images/01_mainpage.png)
 
 </div>
 
@@ -22,12 +25,38 @@ memory than a browser tab.
 
 | | |
 |---|---|
-| ⚡ **Seconds, not minutes** | 892,247 files and 158,668 folders (113 GB) scanned in **4.9 s** on a laptop SSD. |
-| 🪶 **Tiny footprint** | About **14 MB** in Task Manager after a full scan of a million files. The whole app is one ~11 MB `.exe`. |
-| 🗺️ **A map you can explore** | A squarified treemap nested three levels deep. Click any folder to zoom in, Backspace to come back out. |
-| 🎨 **Four ways to colour it** | By top-level folder, by size, by age, or by file kind. |
-| 🔍 **Instant search** | Type two letters to search every file and folder name on the drive. |
-| ♻️ **Safe clean-up** | Files you choose go to the Recycle Bin, never straight to deletion, and Windows and program files are locked. |
+| 🔒 **Private by design** | Disky makes no network connections. Scans, history and settings stay on your PC. |
+| 📖 **Fully open source** | GPL-3.0-or-later, including the cleaning engine. The cleaning rules are plain text files you can read. |
+| ⚡ **Seconds, not minutes** | 892,247 files and 158,668 folders (113 GB) scanned in **4.9 s** on a laptop SSD. Saved scans reopen faster still: 0.4 s in the screenshot above. |
+| 🪶 **Tiny footprint** | About **14 MB** in Task Manager after a full scan of a million files. The app is a single 17 MB `.exe` with nothing else to install. |
+| 🗺️ **A map you can explore** | Click any folder to zoom in. Colour the map by folder, size, age or file kind. |
+| 🧹 **Clean-up in one place** | Junk files, duplicates, forgotten files, the Recycle Bin and the space Windows hides. |
+| ♻️ **Careful with your files** | Files you pick go to the Recycle Bin by default, Disky asks first, and Windows and program files are locked. |
+
+## Privacy
+
+Disky needs administrator rights to read the file table, so you should be able
+to check what it does with them.
+
+- **No network connections.** There is no update check, crash upload or online
+  lookup, and `Disky.exe` isn't linked to Windows' networking libraries.
+- **No telemetry, ads or accounts.** Nothing is counted, reported or sold.
+- **Your data stays local.** Settings, scan history, saved scans and crash logs
+  are kept in `%LOCALAPPDATA%\Disky`. You can turn off history and saved scans,
+  or clear them, in Settings.
+- **Open source.** Read the code, or [build it yourself](#building-from-source).
+
+With no update check, Disky can't tell you about new versions. Look at the
+[Releases](../../releases) page for those.
+
+## Screenshots
+
+| | |
+|:---:|:---:|
+| [![Largest Files page](data/images/02_largest_files.png)](data/images/02_largest_files.png)<br>**Largest Files**: the biggest files on the drive, with system files locked | [![Forgotten Files page](data/images/03_forgotten_files.png)](data/images/03_forgotten_files.png)<br>**Forgotten Files**: big files nobody has changed in months or years |
+| [![Duplicates page during a search](data/images/04-duplicate.png)](data/images/04-duplicate.png)<br>**Duplicates**: comparing files by their contents | [![History page](data/images/05-history.png)](data/images/05-history.png)<br>**History**: what grew or shrank between scans |
+| [![Junk Sweeper page](data/images/6-junk-sweeper.png)](data/images/6-junk-sweeper.png)<br>**Junk Sweeper**: caches, logs and temporary files | [![Hidden Space page](data/images/8-hidden-space.png)](data/images/8-hidden-space.png)<br>**Hidden Space**: what Windows itself uses, and how to shrink it |
+| [![Recycle Bin page](data/images/7-recycle-bin.png)](data/images/7-recycle-bin.png)<br>**Recycle Bin**: restore items or delete them for good | [![Settings page](data/images/9-setting.png)](data/images/9-setting.png)<br>**Settings**: limits, defaults and safety options |
 
 ## Features
 
@@ -129,6 +158,61 @@ Light, dark, or the same as Windows (Settings › Appearance), including the tit
 If Disky ever stops on an error, it says so and writes the details to
 `%LOCALAPPDATA%\Disky\crash.log`. Attaching that file to an issue helps fix it.
 
+## Disky and BleachBit
+
+[BleachBit](https://www.bleachbit.org) is a respected open-source cleaner that
+has been around since 2008. It focuses on **removing private traces**. Disky
+focuses on **finding and freeing disk space**. They overlap on junk files, where
+Disky uses rules converted from BleachBit's own Windows cleaners.
+
+| | Disky | BleachBit |
+|---|:---:|:---:|
+| **Trust** | | |
+| Open source | ✅ GPL-3.0-or-later | ✅ GPL-3.0-or-later |
+| No ads or telemetry | ✅ | ✅ |
+| Network use | None | Update check and Winapp2 download, when enabled |
+| Written in | Rust | Python |
+| **Cleaning** | | |
+| Caches, logs and temporary files | ✅ | ✅ |
+| Winapp2 community rules | ✅ Built in | ✅ Optional download |
+| Preview before cleaning | ✅ | ✅ |
+| Files and folders to keep | ✅ Protected folders | ✅ Keep list |
+| Clean junk into the Recycle Bin | ✅ Optional | – |
+| **Finding space** | | |
+| Interactive disk map | ✅ | – |
+| Largest and forgotten files | ✅ | – |
+| Duplicate files and folders | ✅ | – |
+| Folder growth over time | ✅ | – |
+| Restore items from the Recycle Bin | ✅ | – |
+| Windows' hidden space, explained | ✅ | – |
+| Compress files in place (NTFS) | ✅ | – |
+| **Privacy erasure** | | |
+| Shred files | – | ✅ |
+| Wipe free space | – | ✅ |
+| Choose which cookies to keep | – | ✅ |
+| Compact browser databases | – | ✅ |
+| Clean recent-item lists in the registry | – | ✅ |
+| **Platform** | | |
+| Command-line cleaning | – | ✅ |
+| Linux | – | ✅ |
+
+<sub>Based on BleachBit 6.0.6 and its [website](https://www.bleachbit.org/features) and [documentation](https://docs.bleachbit.org), checked in December 2026. "–" means not offered, or for BleachBit, not mentioned there. Spotted a mistake? Please open an issue.</sub>
+
+### How Disky does what BleachBit does
+- **The same kind of rules.** The Junk Sweeper combines the file-deletion rules from BleachBit's Windows cleaners with the Winapp2 list and Disky's own Windows rules: more than 3,900 in all. BleachBit actions that edit databases, cookies or the registry, and those that use regular expressions, are left out.
+- **The same order of work.** Disky checks which programs are installed, measures what each rule would remove, and deletes only what you tick, after you confirm.
+
+### What Disky does better
+- **It shows the whole drive.** Junk is often only a small part of a full disk. Disky also shows the videos, old installers, duplicates and system files that take up the rest.
+- **It gives you ways back.** Files you pick go to the Recycle Bin by default, junk can too, and you can restore items inside Disky.
+- **It works offline from the start.** The Winapp2 rules are built in, so there is nothing to download.
+- **It stays current.** On NTFS drives, the map follows changes as they happen, without a rescan.
+
+### When to choose BleachBit
+Choose BleachBit to shred files, wipe free space, manage cookies, script your
+cleaning or clean a Linux PC. Disky leaves these out on purpose or doesn't
+support them yet. The two work well side by side.
+
 ## Keyboard shortcuts
 
 | Key | Action |
@@ -229,25 +313,6 @@ so compressed files, sparse files and cloud placeholders are counted correctly.
 NTFS's own bookkeeping files (`$MFT`, `$LogFile`…) are shown at the root,
 because they really do use space.
 
-### A memory model built for millions of files
-- Every file and folder is one fixed **48-byte record** in a single flat array,
-  with all names in one shared buffer. There are no per-file heap
-  allocations, pointers or objects.
-- After the scan, both arrays are moved into a **memory-mapped temporary file**.
-  Windows keeps them in its file cache, where they stay fast to read but don't
-  count as Disky's private memory. Windows can drop them under memory pressure
-  without writing to the page file. The file is opened with
-  `FILE_FLAG_DELETE_ON_CLOSE`, so it disappears when Disky exits, even after a
-  crash.
-- The UI uses Slint's **CPU software renderer**. The OpenGL renderer loads the
-  graphics driver into the process, which cost about 180 MB on its own.
-
-| Measured on the same machine | Task Manager memory |
-|---|---|
-| First build (GPU renderer, data in memory) | ~240 MB |
-| Software renderer | ~88 MB |
-| Software renderer + mapped file data | **~14 MB** |
-
 ### Only draw what you can see
 The treemap (a squarified layout) is computed only for the current zoom level
 and depth. Items too small to see are merged, and a view never holds more than
@@ -275,48 +340,21 @@ disky/
 │     ├─ src/colors.rs   Colour families and colour modes
 │     └─ build.rs        Compiles the UI and embeds the admin manifest
 ├─ tools/import_bleachbit.py   Converts BleachBit's cleaners to rules/bleachbit.ini
+├─ data/images/          Screenshots used in this README
 └─ docs/
    ├─ screenshots/
    └─ design/disk-map-design.html   The original HTML design mock-up
 ```
-
-## Design
-
-Disky's look started as an HTML mock-up:
-[`docs/design/disk-map-design.html`](docs/design/disk-map-design.html). Open it
-in any browser. The app recreates it in Slint, with a few principles:
-
-- **Light and calm around the edges, vivid in the middle.** White panels on a soft
-  grey-violet background, so the map's colours carry the screen.
-- **One colour family per top-level folder**, with pale tints for folder boxes
-  and strong shades for their contents, so you can follow a folder as you zoom.
-- **Readable on every tile.** Text colour is picked from each tile's brightness,
-  and all folder, age and kind colours pass WCAG AA contrast (4.5 : 1 or better)
-  with white text.
-- **Compact by default**, with the sidebar, cards and table all able to step
-  aside for the map.
-
-## Roadmap
-
-- [x] Disk Map: treemap, table, colour modes, depth, search
-- [x] NTFS Master File Table scanner, parallel walker for other file systems
-- [x] Collapsible sidebar, hideable cards, full map mode
-- [x] **Largest Files** and **Forgotten Files**, with Recycle Bin clean-up
-- [x] **Duplicates**: identical files found by content, with safe clean-up
-- [x] **Junk Sweeper**: caches, temp files, logs and crash dumps from Windows and thousands of programs
-- [x] **History**: what grew, and when
-- [x] **Recycle Bin**: see, restore or permanently delete what you've deleted
-- [x] **Settings**: every limit, default and safety option, with protected folders and your own junk rules
-- [x] Dark theme
-- [x] Live updates from the NTFS change journal, without rescanning
 
 ## FAQ
 
 ### Why does Disky need administrator rights?
 Reading the Master File Table means opening the volume directly, which Windows
 only allows administrators to do. That's what makes the scan take seconds
-instead of minutes. Disky opens volumes **read-only**. The only change it ever
-makes is moving files you've chosen to the Recycle Bin, after asking.
+instead of minutes. Disky opens volumes **read-only** to scan them. It changes
+your files only when you ask it to, for example to delete, clean, restore,
+compress or link them. Its own settings, history and saved scans go in
+`%LOCALAPPDATA%\Disky`.
 
 ### What are `$MFT`, `$LogFile`, `$Secure` and the other `$` items?
 They're NTFS's own system files, normally hidden in Explorer. They genuinely
@@ -329,7 +367,7 @@ into the folder they belong to and see them properly. `C:\Windows\WinSxS`, for
 example, holds tens of thousands of small folders.
 
 ### Does Disky upload or collect anything?
-No. Disky makes no network connections at all.
+No. Disky makes no network connections at all. See [Privacy](#privacy).
 
 ## Contributing
 
@@ -345,6 +383,8 @@ cargo test
 
 Disky is free software, released under the
 [GNU General Public License v3.0 or later](LICENSE).
+
+Created by **Parjanya Gala** ([parjanya.gala@gmail.com](mailto:parjanya.gala@gmail.com)).
 
 Built with [Slint](https://slint.dev) (used under the GPLv3),
 [rayon](https://github.com/rayon-rs/rayon), [BLAKE3](https://github.com/BLAKE3-team/BLAKE3) and
