@@ -1041,6 +1041,48 @@ pub fn clean(
     }
 }
 
+/// Every file `rule` matches right now, as (path, length): for "Show files",
+/// and for cleaning into the Recycle Bin.
+pub fn files_of(rule: &Rule, env: &Env, cancel: &AtomicBool) -> Vec<(std::path::PathBuf, u64)> {
+    let mut out = Vec::new();
+    if rule.detected(env) {
+        rule.walk(
+            env,
+            cancel,
+            &mut |path, _, md| out.push((path.to_path_buf(), md.len())),
+            &mut |_| {},
+        );
+    }
+    out
+}
+
+/// `%LOCALAPPDATA%\Disky\rules.ini`: the user's own rules in winapp2.ini
+/// format, read with the built-in ones (as "Your own rules").
+pub fn user_rules_file() -> Option<std::path::PathBuf> {
+    crate::settings::data_dir().map(|d| d.join("rules.ini"))
+}
+
+/// What a new rules file starts with.
+pub const USER_RULES_TEMPLATE: &str = "; Your own Junk Sweeper rules, in winapp2.ini format.
+; Disky reads this file at every Junk Sweeper scan. Each [section] is one item.
+;
+; FileKey1=folder|files|RECURSE    files to clean; RECURSE includes subfolders,
+;                                  REMOVESELF also removes the emptied folders
+; ExcludeKey1=FILE|folder|files    files to leave alone
+; Detect=HKCU\\Software\\Vendor        show the item only if this registry key exists
+; DetectFile=%ProgramFiles%\\App    or if this file or folder exists
+; Group=Your own rules             the group it's listed under
+; Default=True                     ticked after a scan
+;
+; Folders may use %LocalAppData%, %AppData%, %Temp%, %UserProfile%, %ProgramFiles%,
+; %WinDir% and the other usual variables. For example:
+;
+; [My app's cache]
+; Group=Your own rules
+; Default=True
+; FileKey1=%LocalAppData%\\MyApp\\Cache|*.*|RECURSE
+";
+
 /// Deletes one matched file, read-only or not, but only where it was found:
 /// never through a folder swapped for a link since (see `safedel`).
 fn delete_file(path: &Path) -> bool {

@@ -57,6 +57,8 @@ pub struct Journal {
     root: File,
     id: u64,
     next: i64,
+    /// The last read stopped at `MAX_RECORDS`: more is waiting.
+    behind: bool,
 }
 
 fn ioctl(h: HANDLE, code: u32, input: &[u8], output: &mut [u8]) -> io::Result<usize> {
@@ -91,6 +93,18 @@ impl Journal {
     /// Starts following drive `letter` from now. Fails if the drive has no
     /// active journal (it's not NTFS, or the journal is turned off).
     pub fn open(letter: char) -> io::Result<Journal> {
+        Self::open_at(letter, None)
+    }
+
+    /// Follows drive `letter` from `next` in journal `id` (a saved scan's
+    /// position, see `cache`). Fails if that journal was deleted or
+    /// recreated, or has dropped changes from that point on: then the
+    /// saved scan can't be brought up to date.
+    pub fn resume(letter: char, id: u64, next: i64) -> io::Result<Journal> {
+        Self::open_at(letter, Some((id, next)))
+    }
+
+    fn open_at(letter: char, from: Option<(u64, i64)>) -> io::Result<Journal> {
         let volume = OpenOptions::new()
             .read(true)
             .share_mode(0x1 | 0x2 | 0x4)
@@ -109,12 +123,39 @@ impl Journal {
         )?;
         // SAFETY: the buffer holds a USN_JOURNAL_DATA_V0.
         let data: USN_JOURNAL_DATA_V0 = unsafe { std::ptr::read_unaligned(out.as_ptr().cast()) };
+        let next = match from {
+            None => data.NextUsn,
+            Some((id, next))
+                if id == data.UsnJournalID
+                    && next >= data.FirstUsn
+                    && next >= data.LowestValidUsn
+                    && next <= data.NextUsn =>
+            {
+                next
+            }
+            Some(_) => {
+                return Err(io::Error::other(
+                    "the change journal no longer reaches back to the saved scan",
+                ));
+            }
+        };
         Ok(Journal {
             volume,
             root,
             id: data.UsnJournalID,
-            next: data.NextUsn,
+            next,
+            behind: false,
         })
+    }
+
+    /// (journal ID, position): changes from the position on are not read yet.
+    pub fn position(&self) -> (u64, i64) {
+        (self.id, self.next)
+    }
+
+    /// Whether the last `read` left changes waiting (read again soon).
+    pub fn behind(&self) -> bool {
+        self.behind
     }
 
     /// Everything that changed since the last call (or since `open`). An
@@ -125,6 +166,7 @@ impl Journal {
         let mut latest: HashMap<u64, Seen> = HashMap::new();
         let mut buf = vec![0u8; 64 * 1024];
         let mut seen = 0usize;
+        self.behind = false;
         loop {
             let req = READ_USN_JOURNAL_DATA_V0 {
                 StartUsn: self.next,
@@ -153,37 +195,13 @@ impl Journal {
                 break;
             }
             let next = i64::from_le_bytes(buf[..8].try_into().unwrap());
-            let mut pos = 8;
-            while pos + 60 <= got {
-                let b = &buf[pos..got];
-                let len = u32::from_le_bytes(b[0..4].try_into().unwrap()) as usize;
-                if len < 60 || len > b.len() {
-                    break;
-                }
-                let major = u16::from_le_bytes(b[4..6].try_into().unwrap());
-                if major == 2 {
-                    let frn = u64::from_le_bytes(b[8..16].try_into().unwrap());
-                    let parent = u64::from_le_bytes(b[16..24].try_into().unwrap());
-                    let reason = u32::from_le_bytes(b[40..44].try_into().unwrap());
-                    let attrs = u32::from_le_bytes(b[52..56].try_into().unwrap());
-                    let nlen = u16::from_le_bytes(b[56..58].try_into().unwrap()) as usize;
-                    let noff = u16::from_le_bytes(b[58..60].try_into().unwrap()) as usize;
-                    if noff + nlen <= len {
-                        let units: Vec<u16> = b[noff..noff + nlen]
-                            .as_chunks::<2>()
-                            .0
-                            .iter()
-                            .map(|c| u16::from_le_bytes(*c))
-                            .collect();
-                        let name = String::from_utf16_lossy(&units);
-                        seen += 1;
-                        latest.insert(frn, (seen, reason, parent, name, attrs));
-                    }
-                }
-                pos += len;
-            }
+            for_each_record(&buf[8..got], |frn, reason, parent, name, attrs| {
+                seen += 1;
+                latest.insert(frn, (seen, reason, parent, name, attrs));
+            });
             let done = next == self.next;
             self.next = next;
+            self.behind = !done && seen >= MAX_RECORDS;
             if done || seen >= MAX_RECORDS {
                 break;
             }
@@ -240,6 +258,8 @@ impl Journal {
         }
         let mut std_info = FILE_STANDARD_INFO::default();
         let mut basic = FILE_BASIC_INFO::default();
+        // Compressed files: the compressed size, like the scan counts it.
+        let on_disk = crate::compress::disk_size(h);
         // SAFETY: the out structs match the requested classes.
         let ok = unsafe {
             GetFileInformationByHandleEx(
@@ -261,16 +281,111 @@ impl Journal {
             return None;
         }
         Some((
-            std_info.AllocationSize.max(0) as u64,
+            on_disk.unwrap_or(std_info.AllocationSize.max(0) as u64),
             std_info.EndOfFile.max(0) as u64,
             filetime_to_unix(basic.LastWriteTime),
         ))
     }
 }
 
+/// Calls `f(file reference, reason, parent, name, attributes)` for each
+/// USN_RECORD_V2 in `b` (what FSCTL_READ_USN_JOURNAL returns after its first
+/// 8 bytes). Stops at the first record that doesn't fit; never reads past `b`.
+fn for_each_record(mut b: &[u8], mut f: impl FnMut(u64, u32, u64, String, u32)) {
+    let u16_at = |b: &[u8], i: usize| u16::from_le_bytes([b[i], b[i + 1]]);
+    let u32_at = |b: &[u8], i: usize| u32::from_le_bytes(b[i..i + 4].try_into().unwrap());
+    let u64_at = |b: &[u8], i: usize| u64::from_le_bytes(b[i..i + 8].try_into().unwrap());
+    while b.len() >= 60 {
+        let len = u32_at(b, 0) as usize;
+        if len < 60 || len > b.len() {
+            break;
+        }
+        if u16_at(b, 4) == 2 {
+            let nlen = u16_at(b, 56) as usize;
+            let noff = u16_at(b, 58) as usize;
+            if noff + nlen <= len {
+                let units: Vec<u16> = b[noff..noff + nlen]
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|c| u16::from_le_bytes(*c))
+                    .collect();
+                f(
+                    u64_at(b, 8),
+                    u32_at(b, 40),
+                    u64_at(b, 16),
+                    String::from_utf16_lossy(&units),
+                    u32_at(b, 52),
+                );
+            }
+        }
+        b = &b[len..];
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn record(frn: u64, name: &str) -> Vec<u8> {
+        let units: Vec<u8> = name.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let len = (60 + units.len()).next_multiple_of(8);
+        let mut r = vec![0u8; len];
+        r[0..4].copy_from_slice(&(len as u32).to_le_bytes());
+        r[4..6].copy_from_slice(&2u16.to_le_bytes());
+        r[8..16].copy_from_slice(&frn.to_le_bytes());
+        r[16..24].copy_from_slice(&5u64.to_le_bytes());
+        r[40..44].copy_from_slice(&USN_REASON_FILE_DELETE.to_le_bytes());
+        r[56..58].copy_from_slice(&(units.len() as u16).to_le_bytes());
+        r[58..60].copy_from_slice(&60u16.to_le_bytes());
+        r[60..60 + units.len()].copy_from_slice(&units);
+        r
+    }
+
+    #[test]
+    fn reads_records() {
+        let mut b = record(7, "a.txt");
+        b.extend(record(8, "Résumé.pdf"));
+        let mut got = Vec::new();
+        for_each_record(&b, |frn, reason, parent, name, _| {
+            got.push((frn, reason, parent, name))
+        });
+        assert_eq!(
+            got,
+            vec![
+                (7, USN_REASON_FILE_DELETE, 5, "a.txt".to_string()),
+                (8, USN_REASON_FILE_DELETE, 5, "Résumé.pdf".to_string())
+            ]
+        );
+    }
+
+    /// Damaged journal data must be skipped, never read past the buffer
+    /// (with panic = "abort" that would end Disky).
+    #[test]
+    fn damaged_records_dont_panic() {
+        let mut seed = 0x9E37_79B9_7F4A_7C15_u64;
+        let mut rand = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        let good: Vec<u8> = (0..20)
+            .flat_map(|i| record(i, "some file name.txt"))
+            .collect();
+        for _ in 0..20_000 {
+            let mut b = good.clone();
+            // Flip some bytes, often the length and name fields.
+            for _ in 0..(rand() % 12) {
+                let at = (rand() as usize) % b.len();
+                b[at] = rand() as u8;
+            }
+            let cut = (rand() as usize) % (b.len() + 1);
+            let mut n = 0;
+            for_each_record(&b[..cut], |_, _, _, _, _| n += 1);
+            assert!(n <= 20);
+        }
+    }
 
     /// Needs administrator rights, so it only reports when it can't run.
     #[test]

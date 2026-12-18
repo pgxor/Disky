@@ -1,0 +1,25 @@
+{
+    "version": "{VERSION}",
+    "description": "Fast disk space analyzer and cleaner for Windows (runs as administrator).",
+    "homepage": "{REPO}",
+    "license": "GPL-3.0-or-later",
+    "architecture": {
+        "64bit": {
+            "url": "{REPO}/releases/download/v{VERSION}/Disky-{VERSION}-windows-x64-portable.zip",
+            "hash": "{ZIP_SHA256}"
+        }
+    },
+    "bin": "Disky.exe",
+    "shortcuts": [["Disky.exe", "Disky"]],
+    "checkver": "github",
+    "autoupdate": {
+        "architecture": {
+            "64bit": {
+                "url": "{REPO}/releases/download/v$version/Disky-$version-windows-x64-portable.zip"
+            }
+        },
+        "hash": {
+            "url": "$baseurl/SHA256SUMS.txt"
+        }
+    }
+}

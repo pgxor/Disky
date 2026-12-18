@@ -146,6 +146,159 @@ pub fn same_place(path: &str) -> bool {
     real.trim_end_matches('\\').to_lowercase() == want.trim_end_matches('\\').to_lowercase()
 }
 
+/// Whether the item `h` is open on is really at `path` (no link on the way).
+pub(crate) fn is_at(h: HANDLE, path: &Path) -> bool {
+    final_path(h).is_some_and(|real| plain(&real) == plain(&path.to_string_lossy()))
+}
+
+fn bad(why: &str) -> std::io::Error {
+    std::io::Error::new(std::io::ErrorKind::PermissionDenied, why.to_string())
+}
+
+/// Writes `data` to `path`, replacing it, where a program without
+/// administrator rights could otherwise steer the write. Disky keeps its
+/// settings, history, scan cache and crash log in `%LOCALAPPDATA%`, which any
+/// program the user runs can change: a plain write would follow a link put in
+/// place of the file or a folder on the way, and Disky would overwrite, say,
+/// a system file. So the folder is opened and checked to be really where it
+/// should be, the data is written to a new file that is checked the same way,
+/// and that file is renamed over `path` relative to the open folder, which
+/// replaces whatever entry has that name (a link included) and nothing else.
+/// Opens folder `dir` for adding entries, held open without delete sharing
+/// (so it can't be moved meanwhile), and only if it really is at `dir`:
+/// not a link, and no link on the way.
+pub(crate) fn open_dir_exact(dir: &Path) -> std::io::Result<std::fs::File> {
+    use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_ADD_FILE, FILE_ATTRIBUTE_REPARSE_POINT, FILE_LIST_DIRECTORY, FILE_TRAVERSE,
+        SYNCHRONIZE,
+    };
+    let f = std::fs::OpenOptions::new()
+        .access_mode(
+            FILE_LIST_DIRECTORY
+                | FILE_ADD_FILE
+                | FILE_TRAVERSE
+                | FILE_READ_ATTRIBUTES
+                | SYNCHRONIZE,
+        )
+        .share_mode(0x1 | 0x2)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(dir)?;
+    let md = f.metadata()?;
+    if !md.is_dir() || md.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+        return Err(bad("the folder is a link"));
+    }
+    if !is_at(f.as_raw_handle() as HANDLE, dir) {
+        return Err(bad("the folder leads somewhere else"));
+    }
+    Ok(f)
+}
+
+/// NtSetInformationFile, for the classes kernel32 won't pass a root folder for.
+pub(crate) fn nt_set(h: HANDLE, info: *const core::ffi::c_void, size: usize, class: i32) -> bool {
+    use windows_sys::Wdk::Storage::FileSystem::NtSetInformationFile;
+    use windows_sys::Win32::System::IO::IO_STATUS_BLOCK;
+    // SAFETY: the caller passes a struct of `class`, valid for `size` bytes.
+    unsafe {
+        let mut io: IO_STATUS_BLOCK = std::mem::zeroed();
+        NtSetInformationFile(h, &mut io, info, size as u32, class) >= 0
+    }
+}
+
+/// A FILE_RENAME_INFORMATION / FILE_LINK_INFORMATION (same layout): flags,
+/// a root folder handle, and `name` relative to it. 8-byte aligned.
+pub(crate) fn name_info(flags: u32, root: HANDLE, name: &std::ffi::OsStr) -> (Vec<u64>, usize) {
+    use windows_sys::Win32::Storage::FileSystem::FILE_RENAME_INFO;
+    let wide: Vec<u16> = name.encode_wide().collect();
+    let size = std::mem::offset_of!(FILE_RENAME_INFO, FileName) + wide.len() * 2 + 2;
+    let mut buf = vec![0u64; size.div_ceil(8)];
+    let info = buf.as_mut_ptr().cast::<FILE_RENAME_INFO>();
+    // SAFETY: `buf` is large enough and aligned for the struct and the name.
+    unsafe {
+        (*info).Anonymous.Flags = flags;
+        (*info).RootDirectory = root;
+        (*info).FileNameLength = (wide.len() * 2) as u32;
+        std::ptr::copy_nonoverlapping(
+            wide.as_ptr(),
+            (&raw mut (*info).FileName).cast::<u16>(),
+            wide.len(),
+        );
+    }
+    (buf, size)
+}
+
+pub fn write_file(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    write_with(path, |f| f.write_all(data))
+}
+
+/// Like `write_file`, with `fill` writing the contents (buffer it yourself).
+pub fn write_with(
+    path: &Path,
+    fill: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::os::windows::io::AsRawHandle;
+    use std::sync::atomic::{AtomicU32, Ordering};
+    use windows_sys::Wdk::Storage::FileSystem::{FileRenameInformation, FileRenameInformationEx};
+    const GENERIC_WRITE: u32 = 0x4000_0000;
+    const RENAME_REPLACE: u32 = 0x1;
+    const RENAME_POSIX: u32 = 0x2;
+    static COUNTER: AtomicU32 = AtomicU32::new(0);
+
+    let (Some(dir_path), Some(name)) = (path.parent(), path.file_name()) else {
+        return Err(bad("not a file path"));
+    };
+    std::fs::create_dir_all(dir_path)?;
+    let dir = open_dir_exact(dir_path)?;
+
+    let tmp = dir_path.join(format!(
+        "{}.{}-{}.tmp",
+        name.to_string_lossy(),
+        std::process::id(),
+        COUNTER.fetch_add(1, Ordering::Relaxed)
+    ));
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .access_mode(GENERIC_WRITE | DELETE | FILE_READ_ATTRIBUTES)
+        .share_mode(0)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(&tmp)?;
+    let h = f.as_raw_handle() as HANDLE;
+    let discard = |h: HANDLE| {
+        set(
+            h,
+            FileDispositionInfo,
+            &FILE_DISPOSITION_INFO { DeleteFile: 1 },
+        );
+    };
+    if !is_at(h, &tmp) {
+        discard(h);
+        return Err(bad("the new file landed somewhere else"));
+    }
+    if let Err(e) = fill(&mut f).and_then(|()| f.sync_all()) {
+        discard(h);
+        return Err(e);
+    }
+
+    // Renamed relative to `dir`. kernel32's SetFileInformationByHandle
+    // refuses a root folder, so this asks NTFS directly.
+    let rename = |class: i32, flags: u32| {
+        let (buf, size) = name_info(flags, dir.as_raw_handle() as HANDLE, name);
+        nt_set(h, buf.as_ptr().cast(), size, class)
+    };
+    // Windows 10 1709 and later; then the classic form (ReplaceIfExists = 1).
+    if rename(FileRenameInformationEx, RENAME_REPLACE | RENAME_POSIX)
+        || rename(FileRenameInformation, 1)
+    {
+        return Ok(());
+    }
+    discard(h);
+    Err(bad("couldn't put the new file in place"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -176,6 +329,42 @@ mod tests {
         }
         std::fs::remove_dir(&a).ok();
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn writes_only_where_it_should() {
+        let root = std::env::temp_dir().join(format!("disky-write-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let (dir, victim) = (root.join("dir"), root.join("victim"));
+        fs::create_dir_all(&dir).unwrap();
+        fs::create_dir_all(&victim).unwrap();
+        let f = dir.join("settings.ini");
+        write_file(&f, b"one").unwrap();
+        write_file(&f, b"two").unwrap();
+        assert_eq!(fs::read(&f).unwrap(), b"two");
+        // Only the file itself is left: no temp files.
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+
+        // The folder swapped for a junction to another folder: refused,
+        // and nothing is written there.
+        fs::write(victim.join("settings.ini"), "keep").unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+        let made = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(&dir)
+            .arg(&victim)
+            .output()
+            .is_ok_and(|o| o.status.success());
+        if made {
+            assert!(write_file(&f, b"evil").is_err());
+            assert_eq!(
+                fs::read_to_string(victim.join("settings.ini")).unwrap(),
+                "keep"
+            );
+            assert_eq!(fs::read_dir(&victim).unwrap().count(), 1);
+            fs::remove_dir(&dir).unwrap();
+        }
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

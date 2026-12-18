@@ -21,6 +21,8 @@ pub struct Live {
     stop: Option<Arc<AtomicBool>>,
     /// Changes applied since the scan.
     pub changes: u64,
+    /// The journal position the tree is up to date with (for the scan cache).
+    pub pos: Option<(u64, i64)>,
 }
 
 impl Live {
@@ -38,30 +40,39 @@ pub fn stop(ui: &AppWindow, a: &mut App) {
 }
 
 /// Starts following `journal` for the tree just scanned.
-pub fn start(ui: &AppWindow, a: &mut App, mut journal: Journal) {
+pub fn start(ui: &AppWindow, a: &mut App, mut journal: Journal, catch_up: bool) {
     stop(ui, a);
     let flag = Arc::new(AtomicBool::new(false));
     a.live.stop = Some(flag.clone());
     a.live.changes = 0;
+    a.live.pos = Some(journal.position());
     ui.set_live(true);
     let weak = ui.as_weak();
+    // A saved scan is caught up at once; a fresh one waits for changes.
+    let mut wait = !catch_up;
     std::thread::spawn(move || {
         loop {
             // Sleep in short steps so stopping is quick.
-            for _ in 0..20 {
+            for _ in 0..if wait { 20 } else { 0 } {
                 if flag.load(Ordering::Relaxed) {
                     return;
                 }
                 std::thread::sleep(EVERY / 20);
             }
+            if flag.load(Ordering::Relaxed) {
+                return;
+            }
             let result = journal.read();
+            let pos = journal.position();
+            // More is waiting: read again without a pause.
+            wait = !journal.behind();
             let failed = result.is_err();
             if matches!(&result, Ok(c) if c.is_empty()) {
                 continue;
             }
             let flag2 = flag.clone();
             let _ = weak.upgrade_in_event_loop(move |ui| match result {
-                Ok(changes) => apply(&ui, &flag2, changes),
+                Ok(changes) => apply(&ui, &flag2, changes, pos),
                 Err(e) => lost(&ui, &flag2, &e.to_string()),
             });
             if failed {
@@ -85,7 +96,7 @@ fn lost(ui: &AppWindow, flag: &AtomicBool, why: &str) {
     });
 }
 
-fn apply(ui: &AppWindow, flag: &AtomicBool, changes: Vec<Change>) {
+fn apply(ui: &AppWindow, flag: &AtomicBool, changes: Vec<Change>, pos: (u64, i64)) {
     // A rescan or another drive started since this was read.
     if flag.load(Ordering::Relaxed) {
         return;
@@ -115,6 +126,9 @@ fn apply(ui: &AppWindow, flag: &AtomicBool, changes: Vec<Change>) {
                     break;
                 }
             }
+        }
+        if !full {
+            a.live.pos = Some(pos);
         }
         if full {
             stop(ui, a);

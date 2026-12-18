@@ -80,7 +80,23 @@ impl MappedFile {
         if pos == 0 {
             return Err(io::Error::other("nothing to map"));
         }
+        Self::map(file, offsets)
+    }
 
+    /// Maps `file` copy-on-write; `parts` are (offset, length) inside it,
+    /// each 8-byte aligned and within the file (checked).
+    pub fn map(file: File, parts: Vec<(usize, usize)>) -> io::Result<Self> {
+        let len = file.metadata()?.len() as usize;
+        if len == 0
+            || parts
+                .iter()
+                .any(|&(off, n)| off % 8 != 0 || off.checked_add(n).is_none_or(|end| end > len))
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "parts outside the file",
+            ));
+        }
         let handle = file.as_raw_handle() as HANDLE;
         let mapping = unsafe {
             CreateFileMappingW(
@@ -104,7 +120,7 @@ impl MappedFile {
         Ok(MappedFile {
             view,
             mapping,
-            parts: offsets,
+            parts,
             _file: file,
         })
     }

@@ -149,12 +149,8 @@ pub fn scan(letter: char, progress: &(dyn Fn(f32) + Sync)) -> io::Result<Tree> {
             c
         };
         let whole = buf.len() / rs * rs;
-        for rec in buf[..whole].chunks_exact_mut(rs) {
-            if index < total_records {
-                parse_record(rec, index, cluster, &mut recs, &mut names);
-            }
-            index += 1;
-        }
+        parse_block(&mut buf[..whole], index, rs, cluster, &mut recs, &mut names);
+        index += whole / rs;
         carry = buf[whole..].to_vec();
         progress((done as f64 / mft_bytes as f64) as f32 * 0.95);
     }
@@ -324,29 +320,63 @@ fn allocated_clusters(b: &[u8]) -> u64 {
     total
 }
 
-fn parse_record(
+/// What one record says about its file (or, for an extension record, about
+/// its base record's file). Records parse independently into these on worker
+/// threads; `merge` then applies them in record order.
+#[derive(Clone, Copy)]
+struct Found {
+    target: u32,
+    /// Flags for a base record (`IN_USE`, `IS_DIR`); 0 for an extension.
+    flags: u8,
+    has_mtime: bool,
+    mtime: u32,
+    /// The best name in this record: namespace (`NO_NAME` if none), parent,
+    /// and its place in the worker's own names buffer.
+    namespace: u8,
+    parent: u32,
+    name_start: u32,
+    name_len: u16,
+    size: u64,
+    logical: u64,
+}
+
+/// Parses one record into `out`, its name into `names`. False for a free,
+/// damaged or out-of-range record.
+fn parse_one(
     rec: &mut [u8],
     index: usize,
     cluster: u64,
-    recs: &mut [Rec],
+    total: usize,
+    out: &mut Found,
     names: &mut Vec<u16>,
-) {
-    if &rec[0..4] != b"FILE" || !apply_fixup(rec) {
-        return;
+) -> bool {
+    // Cheap checks first: most unused records stop here, before the fixups.
+    if &rec[0..4] != b"FILE" || u16le(rec, 0x16) & 1 == 0 || !apply_fixup(rec) {
+        return false;
     }
     let flags = u16le(rec, 0x16);
-    if flags & 1 == 0 {
-        return; // deleted / free record
-    }
     // An extension record holds overflow attributes of its base record.
     let base = (u64le(rec, 0x20) & 0xFFFF_FFFF_FFFF) as usize;
     let target = if base != 0 { base } else { index };
-    if target >= recs.len() {
-        return;
+    if target >= total {
+        return false;
     }
-    if base == 0 {
-        recs[target].flags |= IN_USE | if flags & 2 != 0 { IS_DIR } else { 0 };
-    }
+    *out = Found {
+        target: target as u32,
+        flags: if base == 0 {
+            IN_USE | if flags & 2 != 0 { IS_DIR } else { 0 }
+        } else {
+            0
+        },
+        has_mtime: false,
+        mtime: 0,
+        namespace: NO_NAME,
+        parent: NONE,
+        name_start: 0,
+        name_len: 0,
+        size: 0,
+        logical: 0,
+    };
 
     let used = (u32le(rec, 0x18) as usize).min(rec.len());
     let mut a = u16le(rec, 0x14) as usize;
@@ -364,7 +394,8 @@ fn parse_record(
             ATTR_STANDARD_INFORMATION if !non_resident => {
                 let v = a + u16le(rec, a + 0x14) as usize;
                 if v + 0x10 <= end {
-                    recs[target].mtime = filetime_to_unix(u64le(rec, v + 0x08));
+                    out.mtime = filetime_to_unix(u64le(rec, v + 0x08));
+                    out.has_mtime = true;
                 }
             }
             ATTR_FILE_NAME if !non_resident => {
@@ -375,25 +406,21 @@ fn parse_record(
                 }
                 let n_len = rec[v + 0x40] as usize;
                 let ns = rec[v + 0x41];
-                let r = &mut recs[target];
                 // Prefer the long Windows name over the 8.3 short name.
-                let better =
-                    r.namespace == NO_NAME || (r.namespace == NAMESPACE_DOS && ns != NAMESPACE_DOS);
-                if better && v + 0x42 + n_len * 2 <= end {
-                    r.parent = (u64le(rec, v) & 0xFFFF_FFFF_FFFF).min(NONE as u64 - 1) as u32;
-                    r.name_start = names.len() as u32;
-                    r.name_len = n_len as u16;
-                    r.namespace = ns;
+                if better(out.namespace, ns) && v + 0x42 + n_len * 2 <= end {
+                    out.parent = (u64le(rec, v) & 0xFFFF_FFFF_FFFF).min(NONE as u64 - 1) as u32;
+                    out.name_start = names.len() as u32;
+                    out.name_len = n_len as u16;
+                    out.namespace = ns;
                     for i in 0..n_len {
                         names.push(u16le(rec, v + 0x42 + i * 2));
                     }
                 }
             }
             ATTR_DATA => {
-                let r = &mut recs[target];
                 if !non_resident {
                     // Small file stored inside the MFT record itself.
-                    r.logical += u32le(rec, a + 0x10) as u64;
+                    out.logical += u32le(rec, a + 0x10) as u64;
                 } else if len >= NONRES_MIN {
                     // Size on disk = the clusters really allocated, summed over
                     // every piece of the stream. The header's "allocated size"
@@ -401,17 +428,120 @@ fn parse_record(
                     // claims the whole volume but is one big sparse hole.
                     let runs_at = a + u16le(rec, a + 0x20) as usize;
                     if runs_at < end {
-                        r.size += allocated_clusters(&rec[runs_at..end]) * cluster;
+                        out.size += allocated_clusters(&rec[runs_at..end]) * cluster;
                     }
                     // Only the first piece of a stream carries its length.
                     if u64le(rec, a + 0x10) == 0 {
-                        r.logical += u64le(rec, a + 0x30);
+                        out.logical += u64le(rec, a + 0x30);
                     }
                 }
             }
             _ => {}
         }
         a = end;
+    }
+    true
+}
+
+/// Whether a name in namespace `new` should replace the one in `current`.
+#[inline]
+fn better(current: u8, new: u8) -> bool {
+    current == NO_NAME || (current == NAMESPACE_DOS && new != NAMESPACE_DOS)
+}
+
+/// Applies one parsed record; `local` is the names buffer `f` points into.
+fn merge(f: &Found, local: &[u16], recs: &mut [Rec], names: &mut Vec<u16>) {
+    let r = &mut recs[f.target as usize];
+    r.flags |= f.flags;
+    if f.has_mtime {
+        r.mtime = f.mtime;
+    }
+    if f.namespace != NO_NAME && better(r.namespace, f.namespace) {
+        r.parent = f.parent;
+        r.name_start = names.len() as u32;
+        r.name_len = f.name_len;
+        r.namespace = f.namespace;
+        let s = f.name_start as usize;
+        names.extend_from_slice(&local[s..s + f.name_len as usize]);
+    }
+    r.size += f.size;
+    r.logical += f.logical;
+}
+
+/// Parses and applies one record (the tests' way in).
+#[cfg(test)]
+fn parse_record(
+    rec: &mut [u8],
+    index: usize,
+    cluster: u64,
+    recs: &mut [Rec],
+    names: &mut Vec<u16>,
+) {
+    let mut f = Found {
+        target: 0,
+        flags: 0,
+        has_mtime: false,
+        mtime: 0,
+        namespace: NO_NAME,
+        parent: NONE,
+        name_start: 0,
+        name_len: 0,
+        size: 0,
+        logical: 0,
+    };
+    let mut local = Vec::new();
+    if parse_one(rec, index, cluster, recs.len(), &mut f, &mut local) {
+        merge(&f, &local, recs, names);
+    }
+}
+
+/// Parses a block of whole records on all cores, then applies them in order.
+fn parse_block(
+    buf: &mut [u8],
+    first: usize,
+    rs: usize,
+    cluster: u64,
+    recs: &mut [Rec],
+    names: &mut Vec<u16>,
+) {
+    use rayon::prelude::*;
+    /// Records per task: enough work to be worth a thread hop.
+    const PER_TASK: usize = 512;
+    let total = recs.len();
+    let parts: Vec<(Vec<Found>, Vec<u16>)> = buf
+        .par_chunks_mut(rs * PER_TASK)
+        .enumerate()
+        .map(|(t, part)| {
+            let mut found = Vec::with_capacity(part.len() / rs);
+            let mut local = Vec::with_capacity(part.len() / rs * 12);
+            for (k, rec) in part.chunks_exact_mut(rs).enumerate() {
+                let index = first + t * PER_TASK + k;
+                if index >= total {
+                    break;
+                }
+                let mut f = Found {
+                    target: 0,
+                    flags: 0,
+                    has_mtime: false,
+                    mtime: 0,
+                    namespace: NO_NAME,
+                    parent: NONE,
+                    name_start: 0,
+                    name_len: 0,
+                    size: 0,
+                    logical: 0,
+                };
+                if parse_one(rec, index, cluster, total, &mut f, &mut local) {
+                    found.push(f);
+                }
+            }
+            (found, local)
+        })
+        .collect();
+    for (found, local) in &parts {
+        for f in found {
+            merge(f, local, recs, names);
+        }
     }
 }
 
@@ -523,6 +653,131 @@ mod tests {
             rec[1023] = rec[0x31];
             parse_record(&mut rec, 0, 4096, &mut recs, &mut names);
         }
+    }
+
+    /// A valid record: in use (a folder if `dir`), extension of `base` if
+    /// non-zero, with a timestamp, the given names and a resident data size.
+    fn make_record(base: u64, dir: bool, names: &[(u64, u8, &str)], data: u32) -> Vec<u8> {
+        let rs = 1024;
+        let mut rec = vec![0u8; rs];
+        rec[0..4].copy_from_slice(b"FILE");
+        rec[4..6].copy_from_slice(&0x30u16.to_le_bytes());
+        rec[6..8].copy_from_slice(&3u16.to_le_bytes());
+        rec[0x14..0x16].copy_from_slice(&0x38u16.to_le_bytes());
+        rec[0x16..0x18].copy_from_slice(&(1u16 | if dir { 2 } else { 0 }).to_le_bytes());
+        rec[0x18..0x1C].copy_from_slice(&(rs as u32).to_le_bytes());
+        rec[0x20..0x28].copy_from_slice(&base.to_le_bytes());
+        let mut a = 0x38;
+        let mut attr = |rec: &mut Vec<u8>, ty: u32, value: &[u8]| {
+            let len = (0x18 + value.len()).next_multiple_of(8);
+            rec[a..a + 4].copy_from_slice(&ty.to_le_bytes());
+            rec[a + 4..a + 8].copy_from_slice(&(len as u32).to_le_bytes());
+            rec[a + 0x10..a + 0x14].copy_from_slice(&(value.len() as u32).to_le_bytes());
+            rec[a + 0x14..a + 0x16].copy_from_slice(&0x18u16.to_le_bytes());
+            rec[a + 0x18..a + 0x18 + value.len()].copy_from_slice(value);
+            a += len;
+        };
+        if base == 0 {
+            let mut si = vec![0u8; 0x30];
+            si[8..16].copy_from_slice(&133_000_000_000_000_000u64.to_le_bytes());
+            attr(&mut rec, ATTR_STANDARD_INFORMATION, &si);
+        }
+        for (parent, ns, name) in names {
+            let units: Vec<u16> = name.encode_utf16().collect();
+            let mut v = vec![0u8; 0x42 + units.len() * 2];
+            v[0..8].copy_from_slice(&parent.to_le_bytes());
+            v[0x40] = units.len() as u8;
+            v[0x41] = *ns;
+            for (i, u) in units.iter().enumerate() {
+                v[0x42 + i * 2..0x44 + i * 2].copy_from_slice(&u.to_le_bytes());
+            }
+            attr(&mut rec, ATTR_FILE_NAME, &v);
+        }
+        attr(&mut rec, ATTR_DATA, &vec![1u8; data as usize]);
+        rec[a..a + 4].copy_from_slice(&ATTR_END.to_le_bytes());
+        // The update sequence: the last two bytes of each sector move to the
+        // array, and the sequence number takes their place.
+        rec[0x30..0x32].copy_from_slice(&[0xAB, 0xCD]);
+        for k in 1..3 {
+            let end = k * 512;
+            rec[0x30 + 2 * k] = rec[end - 2];
+            rec[0x31 + 2 * k] = rec[end - 1];
+            rec[end - 2] = 0xAB;
+            rec[end - 1] = 0xCD;
+        }
+        rec
+    }
+
+    /// Parsing on all cores gives what parsing one record at a time does.
+    #[test]
+    fn parallel_parse_matches_sequential() {
+        let rs = 1024;
+        let n = 5000;
+        let mut table = Vec::with_capacity(n * rs);
+        for i in 0..n {
+            let rec = match i {
+                0..=15 => make_record(0, i == 5, &[(5, 1, "sys")], 0),
+                // Every 97th record is an extension of an earlier one, adding a
+                // long name after a short one, and more data.
+                i if i % 97 == 0 => {
+                    make_record(i as u64 - 40, false, &[(5, 1, "LongName.txt")], 300)
+                }
+                // Every 13th has an 8.3 name first, then the long one.
+                i if i % 13 == 0 => make_record(
+                    0,
+                    false,
+                    &[
+                        (5, NAMESPACE_DOS, "FILE~1.TXT"),
+                        (5, 1, &format!("file {i}.txt")),
+                    ],
+                    i as u32 % 600,
+                ),
+                // Every 7th is free.
+                i if i % 7 == 0 => vec![0u8; rs],
+                i if i % 11 == 0 => make_record(0, true, &[(5, 1, &format!("dir {i}"))], 0),
+                // Every 89th only has a short name; its extension may add a long one.
+                i if i % 89 == 0 => make_record(0, false, &[(5, NAMESPACE_DOS, "SHORT~1")], 10),
+                i => make_record(0, false, &[(5, 1, &format!("f{i}"))], i as u32 % 700),
+            };
+            table.extend(rec);
+        }
+        // Damage a few, which must be skipped the same way.
+        for i in [100usize, 2001, 4999] {
+            table[i * rs + 511] ^= 0xFF;
+        }
+
+        let mut seq_recs = vec![EMPTY; n];
+        let mut seq_names = Vec::new();
+        let mut copy = table.clone();
+        for (i, rec) in copy.chunks_exact_mut(rs).enumerate() {
+            parse_record(rec, i, 4096, &mut seq_recs, &mut seq_names);
+        }
+        let mut par_recs = vec![EMPTY; n];
+        let mut par_names = Vec::new();
+        // In two blocks, like two reads from disk.
+        let (a, b) = table.split_at_mut(1700 * rs);
+        parse_block(a, 0, rs, 4096, &mut par_recs, &mut par_names);
+        parse_block(b, 1700, rs, 4096, &mut par_recs, &mut par_names);
+
+        let name = |r: &Rec, names: &[u16]| {
+            String::from_utf16_lossy(
+                &names[r.name_start as usize..r.name_start as usize + r.name_len as usize],
+            )
+        };
+        let mut used = 0;
+        for i in 0..n {
+            let (x, y) = (&seq_recs[i], &par_recs[i]);
+            assert_eq!(
+                (x.size, x.logical, x.parent, x.mtime, x.namespace, x.flags),
+                (y.size, y.logical, y.parent, y.mtime, y.namespace, y.flags),
+                "record {i}"
+            );
+            assert_eq!(name(x, &seq_names), name(y, &par_names), "record {i}");
+            used += (x.flags & IN_USE != 0) as usize;
+        }
+        assert!(used > 4000);
+        assert!(name(&par_recs[13 * 3], &par_names).starts_with("file "));
+        assert_eq!(seq_recs[100].flags, 0);
     }
 
     #[test]

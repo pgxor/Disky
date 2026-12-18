@@ -94,6 +94,8 @@ export struct RowItem {
     share: float,
     share-text: string,
     files: string,
+    // Who owns it (only filled when the Owner column is on).
+    owner: string,
     dot: color,
     dir: bool,
     // Highlighted: one of the selected items.
@@ -247,6 +249,29 @@ export struct SettingRow {
     placeholder: string,
 }
 
+export struct ListRow {
+    name: string,
+    detail: string,
+    size: string,
+}
+
+export struct SpaceRow {
+    id: string,
+    title: string,
+    size: string,
+    // Bar length, relative to the largest row.
+    share: float,
+    desc: string,
+    paths: string,
+    // The button's text; empty for none.
+    button: string,
+    // The button runs a Windows tool that removes something.
+    danger: bool,
+    busy: bool,
+    note: string,
+    note-warn: bool,
+}
+
 export struct LegendItem {
     name: string,
     swatch: color,
@@ -281,6 +306,11 @@ global Icons {
     out property <string> copy: "M9 9 H18 A2 2 0 0 1 20 11 V18 A2 2 0 0 1 18 20 H11 A2 2 0 0 1 9 18 Z M15 9 V6 A2 2 0 0 0 13 4 H6 A2 2 0 0 0 4 6 V13 A2 2 0 0 0 6 15 H9";
     out property <string> info: "M3 12 A9 9 0 1 0 21 12 A9 9 0 1 0 3 12 Z M12 11 V16 M12 8 V8.5";
     out property <string> close: "M6 6 L18 18 M18 6 L6 18";
+    out property <string> hidden: "M3 12 C5.5 7.5 8.5 5 12 5 C15.5 5 18.5 7.5 21 12 C18.5 16.5 15.5 19 12 19 C8.5 19 5.5 16.5 3 12 Z M9.5 12 A2.5 2.5 0 1 0 14.5 12 A2.5 2.5 0 1 0 9.5 12 Z M4 4 L20 20";
+    out property <string> compress: "M12 3 V9 M9 6 L12 9 L15 6 M12 21 V15 M9 18 L12 15 L15 18 M4 12 H20";
+    out property <string> export: "M12 3 V15 M7 8 L12 3 L17 8 M5 14 V19 A1 1 0 0 0 6 20 H18 A1 1 0 0 0 19 19 V14";
+    out property <string> link: "M10 14 A4 4 0 0 0 15.7 14 L18.5 11.2 A4 4 0 0 0 12.8 5.5 L11.5 6.8 M14 10 A4 4 0 0 0 8.3 10 L5.5 12.8 A4 4 0 0 0 11.2 18.5 L12.5 17.2";
+    out property <string> user: "M8 8 A4 4 0 1 0 16 8 A4 4 0 1 0 8 8 Z M4 21 C4 16.6 7.6 14 12 14 C16.4 14 20 16.6 20 21";
     out property <string> select-all: "M4 6 L6 8 L10 4 M4 13 L6 15 L10 11 M13 6 H20 M13 13 H20 M4 19 H20";
 
     // Icons by name, for data that comes from Rust (menu entries).
@@ -297,6 +327,10 @@ global Icons {
         if (n == "close") { return close; }
         if (n == "select-all") { return select-all; }
         if (n == "back") { return back; }
+        if (n == "compress") { return compress; }
+        if (n == "export") { return export; }
+        if (n == "link") { return link; }
+        if (n == "user") { return user; }
         return "";
     }
 }
@@ -580,6 +614,7 @@ component CrumbLink inherits Rectangle {
 
 component TableRow inherits Rectangle {
     in property <RowItem> entry;
+    in property <bool> show-owner;
     // Left click, with Ctrl and Shift.
     callback clicked(bool, bool);
     callback opened;
@@ -715,6 +750,16 @@ component TableRow inherits Rectangle {
             font-size: 11px;
             color: Theme.text-soft;
             horizontal-stretch: 14;
+            min-width: 0px;
+            preferred-width: 0px;
+        }
+        if root.show-owner : Text {
+            text: root.entry.owner;
+            vertical-alignment: center;
+            font-size: 11px;
+            color: Theme.text-soft;
+            overflow: elide;
+            horizontal-stretch: 20;
             min-width: 0px;
             preferred-width: 0px;
         }
@@ -1222,6 +1267,7 @@ component JunkRowItem inherits Rectangle {
     callback toggled;
     callback folded;
     callback opened;
+    callback preview;
     height: entry.header ? 34px : 30px;
     background: entry.header ? Theme.row-hover : (entry.checked ? Theme.accent-bg : (ta.has-hover ? Theme.row-hover-soft : transparent));
     ta := TouchArea {
@@ -1289,6 +1335,22 @@ component JunkRowItem inherits Rectangle {
             }
         }
         Text { text: root.entry.place; vertical-alignment: center; font-size: 11px; color: Theme.text-faint; overflow: elide; horizontal-stretch: 36; min-width: 0px; preferred-width: 0px; }
+        if !root.entry.header : Rectangle {
+            width: 66px;
+            accessible-role: button;
+            accessible-label: "Show the files of " + root.entry.name;
+            show := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.preview(); }
+            }
+            Text {
+                text: "Show files";
+                font-size: 11px;
+                color: show.has-hover ? Theme.accent-ink-strong : Theme.accent-ink;
+                vertical-alignment: center;
+                horizontal-alignment: right;
+            }
+        }
         Text { text: root.entry.files; horizontal-alignment: right; vertical-alignment: center; font-size: 11px; color: Theme.text-soft; horizontal-stretch: 9; min-width: 0px; preferred-width: 0px; }
         Text { text: root.entry.size; horizontal-alignment: right; vertical-alignment: center; font-size: 12px; font-weight: 600; color: Theme.text-strong; horizontal-stretch: 10; min-width: 0px; preferred-width: 0px; }
     }
@@ -1503,6 +1565,59 @@ component BinRowItem inherits Rectangle {
     }
 }
 
+component SpaceRowItem inherits Rectangle {
+    in property <SpaceRow> entry;
+    in property <bool> locked;
+    callback act();
+    background: Theme.card;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: Theme.line;
+    VerticalLayout {
+        padding: 12px;
+        padding-left: 14px;
+        spacing: 5px;
+        HorizontalLayout {
+            spacing: 10px;
+            Text { text: root.entry.title; font-size: 13px; font-weight: 650; color: Theme.text-strong; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+            Text { text: root.entry.size; font-size: 13px; font-weight: 650; color: Theme.text; vertical-alignment: center; }
+            if root.entry.button != "" : VerticalLayout {
+                alignment: center;
+                if root.entry.danger : PrimaryButton {
+                    text: root.entry.busy ? "Working…" : root.entry.button;
+                    enabled: !root.locked;
+                    clicked => { root.act(); }
+                }
+                if !root.entry.danger : ToolButton {
+                    text: root.entry.button;
+                    enabled: !root.entry.busy;
+                    clicked => { root.act(); }
+                }
+            }
+        }
+        Rectangle {
+            height: 4px;
+            border-radius: 2px;
+            background: Theme.line-soft;
+            Rectangle {
+                x: 0;
+                width: parent.width * max(0, min(1, root.entry.share));
+                border-radius: 2px;
+                background: Theme.accent;
+            }
+        }
+        Text { text: root.entry.desc; font-size: 12px; color: Theme.text-soft; wrap: word-wrap; }
+        if root.entry.paths != "" : Text { text: root.entry.paths; font-size: 11px; color: Theme.text-faint; overflow: elide; }
+        if root.entry.note != "" : Text {
+            text: root.entry.note;
+            font-size: 12px;
+            font-weight: 600;
+            color: root.entry.note-warn ? Theme.danger-ink : Theme.ok-ink;
+            wrap: word-wrap;
+        }
+    }
+}
+
 component HeaderCell inherits Text {
     font-size: 10px;
     font-weight: 600;
@@ -1552,6 +1667,7 @@ export component AppWindow inherits Window {
     in property <string> banner-text;
     in property <string> name-header: "NAME";
     in property <string> files-header: "FILES";
+    in property <bool> show-owner;
     // The breakdown on the Size heat, Age and Kind pages (empty on Folder).
     in property <[BucketItem]> buckets;
     in property <string> buckets-title;
@@ -1573,6 +1689,11 @@ export component AppWindow inherits Window {
     in property <string> confirm-button: "Move to Recycle Bin";
     // Recycle Bin page.
     in property <[BinRow]> bin-rows;
+    in property <[SpaceRow]> space-rows;
+    in property <string> space-sub;
+    in property <bool> space-busy;
+    callback space-action(string);
+    callback space-refresh();
     in property <string> bin-sub;
     in property <string> bin-badge;
     in property <int> bin-count;
@@ -1681,6 +1802,7 @@ export component AppWindow inherits Window {
     callback dup-toggled(int);
     callback dup-select-extras();
     callback dup-clear();
+    callback dup-link();
     callback hist-bar-clicked(int);
     callback hist-opened(string);
     callback bin-toggled(int);
@@ -1698,6 +1820,12 @@ export component AppWindow inherits Window {
     callback junk-recommended();
     callback junk-clean();
     callback junk-open(int);
+    callback junk-preview(int);
+    // A list of files in a dialog (the Junk Sweeper's "Show files").
+    in-out property <bool> list-open;
+    in property <string> list-title;
+    in property <string> list-sub;
+    in property <[ListRow]> list-rows;
 
     // Settings page.
     in property <[string]> settings-sections;
@@ -1740,6 +1868,10 @@ export component AppWindow inherits Window {
                 if (event.text == Key.Escape) {
                     root.menu-open = false;
                 }
+                return accept;
+            }
+            if (event.text == Key.Escape && root.list-open) {
+                root.list-open = false;
                 return accept;
             }
             if (event.text == Key.Escape && root.confirm-open) {
@@ -1841,6 +1973,7 @@ export component AppWindow inherits Window {
                     if root.sidebar-collapsed : Rectangle { height: 10px; }
                     NavItem { compact: root.sidebar-collapsed; text: "Junk Sweeper"; icon: Icons.sparkle; active: root.page == 5; clicked => { root.page = 5; } }
                     NavItem { compact: root.sidebar-collapsed; text: "Recycle Bin"; badge: root.bin-badge; icon: Icons.trash; active: root.page == 7; clicked => { root.page = 7; } }
+                    NavItem { compact: root.sidebar-collapsed; text: "Hidden Space"; icon: Icons.hidden; active: root.page == 6; clicked => { root.page = 6; } }
 
                     Rectangle { vertical-stretch: 1; }
                     NavItem { compact: root.sidebar-collapsed; text: "Settings"; icon: Icons.settings; active: root.page == 8; clicked => { root.page = 8; } }
@@ -1901,7 +2034,7 @@ export component AppWindow inherits Window {
                         width: 210px;
                         height: 28px;
                         font-size: 12px;
-                        placeholder-text: "Search files and folders (Ctrl+F)";
+                        placeholder-text: "Search, e.g. *.iso or >1GB";
                         edited(text) => { root.search-changed(text); }
                     }
                     Rectangle {
@@ -2099,6 +2232,11 @@ export component AppWindow inherits Window {
                                                 desc: root.sort-desc;
                                                 clicked => { root.sort-clicked(2); keys.focus(); }
                                             }
+                                            if root.show-owner : SortHeader {
+                                                text: "OWNER";
+                                                horizontal-stretch: 20;
+                                                enabled: false;
+                                            }
                                         }
                                         Rectangle {
                                             x: 0;
@@ -2121,6 +2259,7 @@ export component AppWindow inherits Window {
                                         }
                                         for r in root.rows : TableRow {
                                             entry: r;
+                                            show-owner: root.show-owner;
                                             clicked(ctrl, shift) => {
                                                 if (r.up) {
                                                     root.go-up();
@@ -2773,6 +2912,16 @@ export component AppWindow inherits Window {
                             }
                             VerticalLayout {
                                 alignment: center;
+                                ToolButton {
+                                    icon: Icons.link;
+                                    text: "Replace with links";
+                                    label: "Replace the selected copies with hard links to the copy kept";
+                                    enabled: root.files-any-checked && !root.deleting && !root.dup-running;
+                                    clicked => { root.dup-link(); }
+                                }
+                            }
+                            VerticalLayout {
+                                alignment: center;
                                 PrimaryButton {
                                     danger: true;
                                     icon: Icons.trash;
@@ -3190,6 +3339,7 @@ export component AppWindow inherits Window {
                                     }
                                     folded => { root.junk-group-folded(r.id); }
                                     opened => { root.junk-open(r.id); }
+                                    preview => { root.junk-preview(r.id); }
                                 }
                             }
                         }
@@ -3257,6 +3407,46 @@ export component AppWindow inherits Window {
             }
 
             // ── Recycle Bin ─────────────────────────────────────────
+            if root.page == 6 : Rectangle {
+                background: Theme.page;
+                TouchArea { }
+                VerticalLayout {
+                    padding: 12px;
+                    padding-top: 10px;
+                    spacing: 8px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 2px;
+                            Text { text: "Hidden Space"; font-size: 18px; font-weight: 700; color: Theme.text; }
+                            Text { text: root.space-sub; font-size: 12px; color: Theme.text-soft; overflow: elide; }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            ToolButton {
+                                icon: Icons.refresh;
+                                text: "Refresh";
+                                enabled: !root.space-busy;
+                                clicked => { root.space-refresh(); }
+                            }
+                        }
+                    }
+                    Flickable {
+                        vertical-stretch: 1;
+                        VerticalLayout {
+                            spacing: 8px;
+                            alignment: start;
+                            for r in root.space-rows : SpaceRowItem {
+                                entry: r;
+                                locked: root.space-busy;
+                                act => { root.space-action(r.id); }
+                            }
+                        }
+                    }
+                }
+            }
+
             if root.page == 7 : Rectangle {
                 background: Theme.page;
                 TouchArea { }
@@ -3475,6 +3665,65 @@ export component AppWindow inherits Window {
         }
 
         // ── "Move to the Recycle Bin?" ──────────────────────────────
+        if root.list-open : Rectangle {
+            background: Theme.scrim;
+            TouchArea { clicked => { root.list-open = false; } }
+            Rectangle {
+                width: min(parent.width - 60px, 760px);
+                height: min(parent.height - 60px, 560px);
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                background: Theme.card;
+                border-radius: 12px;
+                drop-shadow-blur: 30px;
+                drop-shadow-offset-y: 8px;
+                drop-shadow-color: Theme.knob-shadow;
+                TouchArea { }
+                VerticalLayout {
+                    padding: 18px;
+                    spacing: 10px;
+                    HorizontalLayout {
+                        spacing: 10px;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 2px;
+                            Text { text: root.list-title; font-size: 15px; font-weight: 700; color: Theme.text; overflow: elide; }
+                            Text { text: root.list-sub; font-size: 12px; color: Theme.text-soft; wrap: word-wrap; }
+                        }
+                        VerticalLayout {
+                            alignment: start;
+                            ToolButton {
+                                icon: Icons.close;
+                                label: "Close";
+                                clicked => { root.list-open = false; }
+                            }
+                        }
+                    }
+                    Rectangle {
+                        vertical-stretch: 1;
+                        border-radius: 8px;
+                        border-width: 1px;
+                        border-color: Theme.line;
+                        clip: true;
+                        ListView {
+                            for r in root.list-rows : Rectangle {
+                                height: 26px;
+                                HorizontalLayout {
+                                    padding-left: 10px;
+                                    padding-right: 10px;
+                                    spacing: 10px;
+                                    Text { text: r.name; font-size: 12px; color: Theme.text-strong; vertical-alignment: center; overflow: elide; horizontal-stretch: 30; min-width: 0px; preferred-width: 0px; }
+                                    Text { text: r.detail; font-size: 11px; color: Theme.text-faint; vertical-alignment: center; overflow: elide; horizontal-stretch: 60; min-width: 0px; preferred-width: 0px; }
+                                    Text { text: r.size; font-size: 12px; font-weight: 600; color: Theme.text; vertical-alignment: center; horizontal-alignment: right; width: 80px; }
+                                }
+                                Rectangle { x: 0; y: parent.height - 1px; width: parent.width; height: 1px; background: Theme.shade-3; }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         if root.confirm-open : Rectangle {
             background: Theme.scrim;
             TouchArea { }

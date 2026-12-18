@@ -18,13 +18,19 @@ fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
+/// File Explorer, by its full path. A bare "explorer.exe" is looked for in
+/// Disky's own folder first, and a program planted beside a portable
+/// Disky.exe (in Downloads, say) would then run as administrator.
+pub fn explorer() -> std::process::Command {
+    let win = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
+    std::process::Command::new(std::path::PathBuf::from(win).join("explorer.exe"))
+}
+
 /// Opens a file with its usual program, or a folder in File Explorer.
 /// It goes through Explorer, so the program runs with the user's normal
 /// rights, not Disky's administrator rights.
 pub fn open(path: &str) {
-    let _ = std::process::Command::new("explorer.exe")
-        .raw_arg(format!("\"{path}\""))
-        .spawn();
+    let _ = explorer().raw_arg(format!("\"{path}\"")).spawn();
 }
 
 /// Shows Windows' Properties window for `path`.

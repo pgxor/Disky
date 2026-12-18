@@ -49,6 +49,20 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+Name: "explorermenu"; Description: "Add ""Analyze with Disky"" to the right-click menu of folders and drives"; GroupDescription: "Explorer:"
+
+[Registry]
+; Folders, the empty space inside a folder, and drives. %V is the folder or
+; drive; Disky opens that drive's map at that folder.
+Root: HKA; Subkey: "Software\Classes\Directory\shell\Disky"; ValueType: string; ValueName: ""; ValueData: "Analyze with Disky"; Flags: uninsdeletekey; Tasks: explorermenu
+Root: HKA; Subkey: "Software\Classes\Directory\shell\Disky"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\Disky.exe,0"; Tasks: explorermenu
+Root: HKA; Subkey: "Software\Classes\Directory\shell\Disky\command"; ValueType: string; ValueName: ""; ValueData: """{app}\Disky.exe"" ""%V"""; Tasks: explorermenu
+Root: HKA; Subkey: "Software\Classes\Directory\Background\shell\Disky"; ValueType: string; ValueName: ""; ValueData: "Analyze with Disky"; Flags: uninsdeletekey; Tasks: explorermenu
+Root: HKA; Subkey: "Software\Classes\Directory\Background\shell\Disky"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\Disky.exe,0"; Tasks: explorermenu
+Root: HKA; Subkey: "Software\Classes\Directory\Background\shell\Disky\command"; ValueType: string; ValueName: ""; ValueData: """{app}\Disky.exe"" ""%V"""; Tasks: explorermenu
+Root: HKA; Subkey: "Software\Classes\Drive\shell\Disky"; ValueType: string; ValueName: ""; ValueData: "Analyze with Disky"; Flags: uninsdeletekey; Tasks: explorermenu
+Root: HKA; Subkey: "Software\Classes\Drive\shell\Disky"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\Disky.exe,0"; Tasks: explorermenu
+Root: HKA; Subkey: "Software\Classes\Drive\shell\Disky\command"; ValueType: string; ValueName: ""; ValueData: """{app}\Disky.exe"" ""%V"""; Tasks: explorermenu
 
 [Files]
 Source: "{#SourceExe}"; DestDir: "{app}"; DestName: "Disky.exe"; Flags: ignoreversion
@@ -58,6 +72,11 @@ Source: "..\crates\disky-core\rules\WINAPP2-LICENSE.md"; DestDir: "{app}"; DestN
 [Icons]
 Name: "{autoprograms}\Disky"; Filename: "{app}\Disky.exe"; Comment: "Disk space analyzer and cleaner"
 Name: "{autodesktop}\Disky"; Filename: "{app}\Disky.exe"; Tasks: desktopicon
+
+[UninstallDelete]
+; Saved scans and the crash log are per user, under %LOCALAPPDATA%\Disky;
+; settings and history stay unless the user deletes that folder.
+Type: filesandordirs; Name: "{localappdata}\Disky\cache"
 
 [Run]
 ; shellexec, because Disky.exe asks for administrator rights itself.

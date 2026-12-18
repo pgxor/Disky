@@ -11,6 +11,10 @@ on:
 permissions:
   contents: write
 
+env:
+  # Only whether there's a certificate: the secret itself goes to one step.
+  HAS_SIGN_CERT: ${{ secrets.SIGN_CERT_BASE64 != '' }}
+
 jobs:
   release:
     runs-on: windows-latest
@@ -28,9 +32,29 @@ jobs:
       - name: Test
         run: cargo test --release -p disky-core
 
+      # Optional: add the repository secrets SIGN_CERT_BASE64 (the .pfx file,
+      # base64-encoded) and SIGN_CERT_PASSWORD to sign Disky.exe and the
+      # installer. Without them the release is unsigned.
+      - name: Prepare the signing certificate
+        if: env.HAS_SIGN_CERT == 'true'
+        env:
+          SIGN_CERT_BASE64: ${{ secrets.SIGN_CERT_BASE64 }}
+        shell: pwsh
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP "sign.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:SIGN_CERT_BASE64))
+          "DISKY_SIGN_CERT=$pfx" >> $env:GITHUB_ENV
+
       - name: Build and package
         shell: pwsh
+        env:
+          DISKY_SIGN_PASSWORD: ${{ secrets.SIGN_CERT_PASSWORD }}
         run: ./tools/package.ps1
+
+      - name: Remove the signing certificate
+        if: always()
+        shell: pwsh
+        run: if ($env:DISKY_SIGN_CERT) { Remove-Item -Force $env:DISKY_SIGN_CERT -ErrorAction SilentlyContinue }
 
       - uses: actions/upload-artifact@v7
         with:

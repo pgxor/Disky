@@ -131,23 +131,17 @@ pub fn append(file: &Path, s: &Snapshot) -> io::Result<()> {
 
 /// Adds a scan to a drive's history, keeping the latest `keep` scans.
 pub fn append_keep(file: &Path, s: &Snapshot, keep: usize) -> io::Result<()> {
-    if let Some(dir) = file.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
     let mut all = load(file);
     all.push(s.clone());
     let skip = all.len().saturating_sub(keep.max(1));
-    // Write a new file, then replace the old one, so a crash can't leave half a file.
-    let tmp = file.with_extension("tmp");
-    {
-        let mut out = io::BufWriter::new(std::fs::File::create(&tmp)?);
-        writeln!(out, "{HEADER}")?;
-        for s in &all[skip..] {
-            write_one(&mut out, s)?;
-        }
-        out.flush()?;
+    let mut out = Vec::new();
+    writeln!(out, "{HEADER}")?;
+    for s in &all[skip..] {
+        write_one(&mut out, s)?;
     }
-    std::fs::rename(&tmp, file)
+    // A new file, then a rename: a crash can't leave half a file, and
+    // nothing a program put in the way can redirect the write.
+    crate::safedel::write_file(file, &out)
 }
 
 /// One folder's change between two scans. `None` means under 10 MB (or gone).

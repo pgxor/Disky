@@ -4,9 +4,9 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
-use disky_core::dupes::{self, Candidate};
+use disky_core::dupes::{self, Candidate, FolderFile};
 use disky_core::insights::{self, find_files};
-use disky_core::{ROOT, units};
+use disky_core::{ROOT, Tree, units};
 use slint::{ComponentHandle, SharedString};
 
 use crate::{App, AppWindow, DupRow, colors, files, model, now_unix, with_app, with_volume_root};
@@ -29,7 +29,13 @@ pub struct Dupes {
     pub groups: Option<Vec<Vec<u32>>>,
     pub min: i32,
     pub searched_min: String,
+    /// The confirm dialog is for "Replace with links".
+    pub link_pending: bool,
 }
+
+/// Similar folders compared at most, and their files in all.
+const FOLDER_GROUPS: usize = 300;
+const FOLDER_FILES: usize = 300_000;
 
 /// Files that may be moved: the ticked ones, but never the last copy in a group.
 pub fn deletable(a: &App) -> Vec<u32> {
@@ -49,7 +55,7 @@ pub fn deletable(a: &App) -> Vec<u32> {
         // At least one copy that isn't deleted must still be on the disk.
         let survives = kept
             .iter()
-            .any(|&n| std::path::Path::new(&crate::with_volume_root(t.path(n))).is_file());
+            .any(|&n| std::path::Path::new(&crate::with_volume_root(t.path(n))).exists());
         if survives {
             out.extend(ticked);
         }
@@ -117,7 +123,16 @@ pub fn push(ui: &AppWindow, a: &mut App) {
             header: true,
             group: gi as i32,
             node: -1,
-            name: format!("{} copies of {name}", g.len()).into(),
+            name: if first.is_dir() {
+                format!(
+                    "{} copies of the folder {name} ({} files)",
+                    g.len(),
+                    units::count(first.files as u64)
+                )
+            } else {
+                format!("{} copies of {name}", g.len())
+            }
+            .into(),
             folder: format!(
                 "{} each · {} can be freed",
                 units::size(first.size),
@@ -216,6 +231,28 @@ fn start(ui: &AppWindow) {
             // Protected folders (Settings) are left out entirely.
             .filter(|c| !crate::settings::is_protected(&a.cfg.protected, &c.path))
             .collect();
+        // Whole folders that look the same, from the scan alone; their
+        // contents are compared on the worker thread.
+        let protected = &a.cfg.protected;
+        let skip = |i: u32| {
+            i == ROOT
+                || system.contains(&files::top_level(t, i))
+                || crate::settings::is_protected(protected, &with_volume_root(t.path(i)))
+        };
+        let mut folders = Vec::new();
+        let mut listed = 0;
+        for g in dupes::similar_folders(t, min.0, &skip)
+            .into_iter()
+            .take(FOLDER_GROUPS)
+        {
+            let entry: Vec<(u32, Vec<FolderFile>)> =
+                g.iter().map(|&f| (f, folder_files(t, f))).collect();
+            listed += entry.iter().map(|e| e.1.len()).sum::<usize>();
+            if listed > FOLDER_FILES {
+                break;
+            }
+            folders.push(entry);
+        }
         let readers = a.cfg.dup_threads.max(1) as usize;
         let cancel = Arc::new(AtomicBool::new(false));
         a.checked.clear();
@@ -223,9 +260,9 @@ fn start(ui: &AppWindow) {
         a.dupes.running = true;
         a.dupes.cancel = Some(cancel.clone());
         a.dupes.searched_min = min.1.to_string();
-        Some((cands, cancel, readers))
+        Some((cands, folders, cancel, readers))
     });
-    let Some((cands, cancel, readers)) = job else {
+    let Some((cands, folders, cancel, readers)) = job else {
         return;
     };
     let total: u64 = cands.iter().map(|c| c.len).sum();
@@ -252,11 +289,18 @@ fn start(ui: &AppWindow) {
             }
         };
         let groups = dupes::find_with(cands, readers, &progress, &cancel);
-        let cancelled = cancel.load(Ordering::Relaxed);
         let ids: Vec<Vec<u32>> = groups
             .into_iter()
             .map(|g| g.into_iter().map(|c| c.id).collect())
             .collect();
+        // Files already compared need no second read.
+        let known: HashMap<u32, usize> = ids
+            .iter()
+            .enumerate()
+            .flat_map(|(k, g)| g.iter().map(move |&id| (id, k)))
+            .collect();
+        let same_folders = dupes::identical_folders(folders, &known, &cancel);
+        let cancelled = cancel.load(Ordering::Relaxed);
         let _ = weak.upgrade_in_event_loop(move |ui| {
             with_app(|a| {
                 // A rescan may have started meanwhile; its reset already cleared this search.
@@ -270,7 +314,11 @@ fn start(ui: &AppWindow) {
                 }
                 a.dupes.running = false;
                 a.dupes.cancel = None;
-                a.dupes.groups = if cancelled { None } else { Some(ids) };
+                a.dupes.groups = if cancelled {
+                    None
+                } else {
+                    a.tree.as_ref().map(|t| combine(t, same_folders, ids))
+                };
                 if cancelled {
                     a.files_note = "Search stopped.".into();
                 }
@@ -280,7 +328,175 @@ fn start(ui: &AppWindow) {
     });
 }
 
+/// Every file below folder `f`, with its path relative to `f`.
+fn folder_files(t: &Tree, f: u32) -> Vec<FolderFile> {
+    let base = with_volume_root(t.path(f));
+    let mut out = Vec::new();
+    let mut stack = vec![f];
+    while let Some(i) = stack.pop() {
+        for c in t.children(i) {
+            let n = t.node(c);
+            if n.is_dir() {
+                stack.push(c);
+            } else {
+                let path = with_volume_root(t.path(c));
+                out.push(FolderFile {
+                    rel: path[base.len()..].trim_start_matches('\\').to_string(),
+                    id: c,
+                    path,
+                    len: n.logical,
+                });
+            }
+        }
+    }
+    out
+}
+
+/// Duplicate folders first-class, with the file groups: a file group whose
+/// copies all lie inside duplicate folders says nothing new and is left out.
+/// Largest waste first.
+fn combine(t: &Tree, folders: Vec<Vec<u32>>, files: Vec<Vec<u32>>) -> Vec<Vec<u32>> {
+    let dup_folders: std::collections::HashSet<u32> = folders.iter().flatten().copied().collect();
+    let inside = |n: u32| t.ancestors(n).iter().any(|a| dup_folders.contains(a));
+    let mut all = folders;
+    all.extend(
+        files
+            .into_iter()
+            .filter(|g| dup_folders.is_empty() || !g.iter().all(|&n| inside(n))),
+    );
+    all.sort_by_key(|g| std::cmp::Reverse(t.node(g[0]).size * (g.len() as u64 - 1)));
+    all
+}
+
+/// "Replace with links": asks first.
+fn ask_link(ui: &AppWindow, a: &mut App) {
+    let Some(t) = &a.tree else { return };
+    let files: Vec<u32> = deletable(a)
+        .into_iter()
+        .filter(|&n| !t.node(n).is_dir())
+        .collect();
+    if files.is_empty() {
+        a.files_note = "Select extra copies of files first (folders can't be linked; delete their extra copies instead).".into();
+        push(ui, a);
+        return;
+    }
+    let bytes: u64 = files.iter().map(|&n| t.node(n).size).sum();
+    a.dupes.link_pending = true;
+    ui.set_confirm_title(
+        format!(
+            "Replace {} copies with links?",
+            units::count(files.len() as u64)
+        )
+        .into(),
+    );
+    ui.set_confirm_text(
+        format!(
+            "Each selected copy is replaced by a hard link to the copy you keep, freeing {}. \
+             Every path keeps working and shows the same contents, but they become one file: \
+             changing it through one path changes it everywhere. Only for files on the same drive \
+             that are still identical; anything else is left alone.",
+            units::size(bytes)
+        )
+        .into(),
+    );
+    ui.set_confirm_button("Replace with links".into());
+    ui.set_confirm_open(true);
+}
+
+/// The confirm dialog's button, for "Replace with links".
+pub fn link_confirmed(ui: &AppWindow) {
+    let job = with_app(|a| {
+        a.dupes.link_pending = false;
+        let t = a.tree.as_ref()?;
+        let groups = a.dupes.groups.as_ref()?;
+        if a.deleting {
+            return None;
+        }
+        let ticked: std::collections::HashSet<u32> = deletable(a).into_iter().collect();
+        // (copy, path of the copy kept, path of the copy to replace)
+        let mut pairs = Vec::new();
+        for g in groups {
+            let keep = g.iter().copied().find(|n| {
+                !ticked.contains(n)
+                    && !t.node(*n).is_dir()
+                    && t.is_alive(*n)
+                    && std::path::Path::new(&with_volume_root(t.path(*n))).is_file()
+            });
+            let Some(keep) = keep else { continue };
+            let keep_path = with_volume_root(t.path(keep));
+            for &n in g
+                .iter()
+                .filter(|n| ticked.contains(n) && !t.node(**n).is_dir())
+            {
+                pairs.push((n, keep_path.clone(), with_volume_root(t.path(n))));
+            }
+        }
+        if pairs.is_empty() {
+            return None;
+        }
+        a.deleting = true;
+        a.files_note = format!("Linking {} copies…", units::count(pairs.len() as u64));
+        push(ui, a);
+        Some(pairs)
+    });
+    let Some(pairs) = job else {
+        with_app(|a| push(ui, a));
+        return;
+    };
+    let weak = ui.as_weak();
+    std::thread::spawn(move || {
+        let mut linked: Vec<u32> = Vec::new();
+        let (mut freed, mut failed) = (0u64, Vec::new());
+        for (n, keep, dup) in &pairs {
+            match dupes::link_copy(keep, dup) {
+                Ok(b) => {
+                    linked.push(*n);
+                    freed += b;
+                }
+                Err(e) => failed.push(format!("{dup}: {e}")),
+            }
+        }
+        let _ = weak.upgrade_in_event_loop(move |ui| {
+            with_app(|a| {
+                a.deleting = false;
+                if let Some(t) = a.tree.as_mut() {
+                    for &n in &linked {
+                        // The space is shared now; the copy takes none of its own.
+                        t.set_disk_size(n, 0);
+                    }
+                }
+                for n in &linked {
+                    a.checked.remove(n);
+                    a.removed.insert(*n);
+                }
+                a.files_note = format!(
+                    "Replaced {} copies with links, freeing {}.{}",
+                    units::count(linked.len() as u64),
+                    units::size(freed),
+                    match failed.len() {
+                        0 => String::new(),
+                        1 => format!(" Left alone: {}", failed[0]),
+                        k => format!(" {k} were left alone, for example {}", failed[0]),
+                    }
+                );
+                files::refresh_free_space(&ui, a);
+                push(&ui, a);
+            });
+        });
+    });
+}
+
 pub fn wire(ui: &AppWindow) {
+    let w = ui.as_weak();
+    ui.on_dup_link(move || {
+        let ui = w.unwrap();
+        with_app(|a| {
+            if !a.deleting && !a.dupes.running {
+                ask_link(&ui, a);
+            }
+        });
+    });
+
     let w = ui.as_weak();
     ui.on_dup_find(move || start(&w.unwrap()));
 

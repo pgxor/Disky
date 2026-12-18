@@ -6,6 +6,10 @@
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\package.ps1 [-SkipBuild]
 #
 # Close Disky first: a running Disky.exe can't be replaced by the build.
+#
+# Code signing (optional): set DISKY_SIGN_CERT to a .pfx file and
+# DISKY_SIGN_PASSWORD to its password, and Disky.exe and the installer are
+# signed with signtool and timestamped. Without them nothing is signed.
 
 param([switch]$SkipBuild)
 $ErrorActionPreference = "Stop"
@@ -31,6 +35,19 @@ $bytes = [System.IO.File]::ReadAllBytes($exe)
 $text = [System.Text.Encoding]::ASCII.GetString($bytes)
 if ($text -match "(?i)vcruntime140") { throw "disky-app.exe needs VCRUNTIME140.dll: build with the static C runtime" }
 
+function Sign-File([string]$file) {
+    if (-not $env:DISKY_SIGN_CERT) { return }
+    $signtool = Get-Command signtool.exe -ErrorAction SilentlyContinue | ForEach-Object { $_.Source }
+    if (-not $signtool) {
+        $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" -ErrorAction SilentlyContinue |
+            Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
+    }
+    if (-not $signtool) { throw "DISKY_SIGN_CERT is set but signtool.exe wasn't found (Windows SDK)" }
+    & $signtool sign /fd SHA256 /td SHA256 /tr "http://timestamp.digicert.com" /f $env:DISKY_SIGN_CERT /p $env:DISKY_SIGN_PASSWORD /d "Disky" $file
+    if ($LASTEXITCODE -ne 0) { throw "Signing $file failed" }
+    Write-Host "Signed: $file"
+}
+
 $dist = Join-Path $root "dist"
 New-Item -ItemType Directory -Force $dist | Out-Null
 $name = "Disky-$version-windows-x64-portable"
@@ -38,6 +55,7 @@ $stage = Join-Path $dist $name
 if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 New-Item -ItemType Directory $stage | Out-Null
 Copy-Item $exe (Join-Path $stage "Disky.exe")
+Sign-File (Join-Path $stage "Disky.exe")
 Copy-Item "LICENSE" (Join-Path $stage "LICENSE.txt")
 Copy-Item "crates\disky-core\rules\WINAPP2-LICENSE.md" (Join-Path $stage "WINAPP2-LICENSE.txt")
 @"
@@ -68,9 +86,18 @@ $iscc = @(
 ) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
 $outputs = @($zip)
 if ($iscc) {
-    & $iscc "/DAppVersion=$version" "/DSourceExe=$exe" (Join-Path $root "installer\disky.iss")
+    $sourceExe = $exe
+    if ($env:DISKY_SIGN_CERT) {
+        # The installer carries the signed copy.
+        $sourceExe = Join-Path $dist "Disky-signed.exe"
+        Copy-Item $exe $sourceExe -Force
+        Sign-File $sourceExe
+    }
+    & $iscc "/DAppVersion=$version" "/DSourceExe=$sourceExe" (Join-Path $root "installer\disky.iss")
     if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
     $setup = Join-Path $dist "Disky-$version-setup-x64.exe"
+    Sign-File $setup
+    if ($env:DISKY_SIGN_CERT) { Remove-Item -Force $sourceExe }
     $outputs += $setup
     Write-Host "Installer: $setup"
 } else {

@@ -33,6 +33,9 @@ pub struct Settings {
     pub threads: i32,
     /// Follow NTFS drives' change journals after a scan.
     pub live_updates: bool,
+    /// Keep each NTFS drive's last scan in `%LOCALAPPDATA%\Disky\cache`
+    /// and, at the next start, catch it up from the change journal.
+    pub scan_cache: bool,
 
     // Disk Map
     pub map_mode: i32,
@@ -55,6 +58,10 @@ pub struct Settings {
     pub protected: Vec<String>,
     pub delete_permanent: bool,
     pub confirm_delete: bool,
+    /// Show who owns each item in the Disk Map table.
+    pub show_owner: bool,
+    /// "Compress to save space": 0 XPRESS 4K (fastest) … 3 LZX (smallest).
+    pub compress_algo: i32,
 
     // Duplicates
     pub dup_min: i32,
@@ -74,6 +81,8 @@ pub struct Settings {
     pub junk_min_age_hours: i32,
     pub junk_custom: Vec<String>,
     pub junk_hidden: Vec<String>,
+    /// Move swept files to the Recycle Bin instead of deleting them.
+    pub junk_to_bin: bool,
 
     // History
     pub hist_record: bool,
@@ -111,6 +120,7 @@ impl Default for Settings {
             spill_dir: String::new(),
             threads: 0,
             live_updates: true,
+            scan_cache: true,
             map_mode: 0,
             map_depth: 3,
             max_tiles: 1500,
@@ -128,6 +138,8 @@ impl Default for Settings {
             protected: Vec::new(),
             delete_permanent: false,
             confirm_delete: true,
+            show_owner: false,
+            compress_algo: 3,
             dup_min: 0,
             dup_groups: 500,
             dup_threads: 4,
@@ -140,6 +152,7 @@ impl Default for Settings {
             junk_min_age_hours: 0,
             junk_custom: Vec::new(),
             junk_hidden: Vec::new(),
+            junk_to_bin: false,
             hist_record: true,
             hist_keep: 100,
             hist_depth: 3,
@@ -207,6 +220,9 @@ impl Settings {
             "hist_record" => &mut self.hist_record,
             "bin_badge" => &mut self.bin_badge,
             "live_updates" => &mut self.live_updates,
+            "scan_cache" => &mut self.scan_cache,
+            "show_owner" => &mut self.show_owner,
+            "junk_to_bin" => &mut self.junk_to_bin,
             _ => return None,
         })
     }
@@ -245,6 +261,7 @@ impl Settings {
             "size_units" => &mut self.size_units,
             "ui_scale" => &mut self.ui_scale,
             "theme" => &mut self.theme,
+            "compress_algo" => &mut self.compress_algo,
             _ => return None,
         })
     }
@@ -269,7 +286,7 @@ impl Settings {
 
     /// Keeps every value in its allowed range.
     fn clamp(&mut self) {
-        self.start_page = if [0, 1, 2, 3, 4, 5, 7, 8].contains(&self.start_page) {
+        self.start_page = if [0, 1, 2, 3, 4, 5, 6, 7, 8].contains(&self.start_page) {
             self.start_page
         } else {
             0
@@ -283,6 +300,7 @@ impl Settings {
         self.junk_select = self.junk_select.clamp(0, 2);
         self.size_units = self.size_units.clamp(0, 2);
         self.theme = self.theme.clamp(0, 2);
+        self.compress_algo = self.compress_algo.clamp(0, 3);
         self.table_width = self.table_width.clamp(TABLE_WIDTH_MIN, TABLE_WIDTH_MAX);
         for key in [
             "threads",
@@ -382,7 +400,7 @@ impl Settings {
 }
 
 const STRINGS: [&str; 3] = ["start_drive", "last_drive", "spill_dir"];
-const FLAGS: [&str; 15] = [
+const FLAGS: [&str; 18] = [
     "scan_on_start",
     "remember_layout",
     "sidebar_collapsed",
@@ -398,14 +416,18 @@ const FLAGS: [&str; 15] = [
     "hist_record",
     "bin_badge",
     "live_updates",
+    "scan_cache",
+    "show_owner",
+    "junk_to_bin",
 ];
 /// The Disk Map table's default width in logical pixels, and its limits.
 pub const TABLE_WIDTH: i32 = 430;
 pub const TABLE_WIDTH_MIN: i32 = 240;
 pub const TABLE_WIDTH_MAX: i32 = 3000;
 
-const INTS: [&str; 31] = [
+const INTS: [&str; 32] = [
     "table_width",
+    "compress_algo",
     "start_page",
     "scan_method",
     "threads",
@@ -447,17 +469,13 @@ pub fn load() -> Settings {
         .unwrap_or_default()
 }
 
-/// Writes the settings file (a temp file, then a rename).
+/// Writes the settings file (a new file, then a rename, never through a
+/// link: see `safedel::write_file`).
 pub fn save(s: &Settings) -> std::io::Result<()> {
     let Some(f) = file() else {
         return Ok(());
     };
-    if let Some(d) = f.parent() {
-        std::fs::create_dir_all(d)?;
-    }
-    let tmp = f.with_extension("tmp");
-    std::fs::write(&tmp, s.to_text())?;
-    std::fs::rename(&tmp, &f)
+    crate::safedel::write_file(&f, s.to_text().as_bytes())
 }
 
 /// Whether `path` (any case) is a protected folder or inside one.
@@ -492,7 +510,7 @@ mod tests {
     #[test]
     fn snaps_bad_values() {
         let s =
-            Settings::from_text("max_tiles = 1234567\nmap_mode = 9\nstart_page = 6\nnonsense\n");
+            Settings::from_text("max_tiles = 1234567\nmap_mode = 9\nstart_page = 11\nnonsense\n");
         assert_eq!(s.max_tiles, 5000);
         assert_eq!(s.map_mode, 3);
         assert_eq!(s.start_page, 0);

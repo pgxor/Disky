@@ -1,0 +1,24 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.12.0.schema.json
+PackageIdentifier: Disky.Disky
+PackageVersion: {VERSION}
+PackageLocale: en-US
+Publisher: Disky contributors
+PackageName: Disky
+PackageUrl: {REPO}
+License: GPL-3.0-or-later
+LicenseUrl: {REPO}/blob/main/LICENSE
+ShortDescription: Fast disk space analyzer and cleaner for Windows.
+Description: |-
+  Disky scans an NTFS drive by reading its file table directly, shows it as a
+  treemap, and finds the largest, oldest and duplicate files, junk and hidden
+  system space. It stays current through the NTFS change journal and uses
+  about 14 MB of memory after scanning a million files.
+Tags:
+  - disk-space
+  - disk-usage
+  - treemap
+  - cleaner
+  - duplicates
+  - ntfs
+ManifestType: defaultLocale
+ManifestVersion: 1.12.0

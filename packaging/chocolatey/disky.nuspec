@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
+  <metadata>
+    <id>disky</id>
+    <version>{VERSION}</version>
+    <title>Disky</title>
+    <authors>Disky contributors</authors>
+    <projectUrl>{REPO}</projectUrl>
+    <licenseUrl>{REPO}/blob/main/LICENSE</licenseUrl>
+    <requireLicenseAcceptance>false</requireLicenseAcceptance>
+    <projectSourceUrl>{REPO}</projectSourceUrl>
+    <tags>disk-space disk-usage treemap cleaner duplicates ntfs admin</tags>
+    <summary>Fast disk space analyzer and cleaner for Windows.</summary>
+    <description>Disky scans an NTFS drive by reading its file table directly, shows it as a treemap, and finds the largest, oldest and duplicate files, junk and hidden system space. It stays current through the NTFS change journal and uses about 14 MB of memory after scanning a million files.</description>
+  </metadata>
+  <files>
+    <file src="tools\**" target="tools" />
+  </files>
+</package>

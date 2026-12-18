@@ -240,6 +240,8 @@ pub fn wire(ui: &AppWindow) {
                 crate::recycle_page::refresh(&ui, a);
             } else if p == crate::junk_page::PAGE {
                 crate::junk_page::push(&ui, a);
+            } else if p == crate::space_page::PAGE {
+                crate::space_page::push(&ui, a);
             } else if p == crate::settings_page::PAGE {
                 crate::settings_page::push(&ui, a);
             }
@@ -353,6 +355,7 @@ pub fn wire(ui: &AppWindow) {
             ui.set_confirm_button(
                 if permanent { "Delete permanently" } else { "Move to Recycle Bin" }.into(),
             );
+            a.dupes.link_pending = false;
             ui.set_confirm_open(true);
             false
         });
@@ -363,7 +366,10 @@ pub fn wire(ui: &AppWindow) {
     });
 
     let w = ui.as_weak();
-    ui.on_cancel_delete(move || w.unwrap().set_confirm_open(false));
+    ui.on_cancel_delete(move || {
+        w.unwrap().set_confirm_open(false);
+        with_app(|a| a.dupes.link_pending = false);
+    });
 
     let w = ui.as_weak();
     ui.on_confirm_delete(move || {
@@ -384,6 +390,14 @@ pub fn wire(ui: &AppWindow) {
         }
         if page == crate::settings_page::PAGE {
             crate::settings_page::confirmed(&ui);
+            return;
+        }
+        if page == crate::space_page::PAGE {
+            crate::space_page::confirmed(&ui);
+            return;
+        }
+        if page == crate::dupes_page::PAGE && with_app(|a| a.dupes.link_pending) {
+            crate::dupes_page::link_confirmed(&ui);
             return;
         }
         let job = with_app(|a| {
@@ -518,7 +532,7 @@ pub fn refresh_free_space(ui: &AppWindow, a: &mut App) {
 /// Opens File Explorer with `path` selected.
 pub fn reveal(path: &str) {
     use std::os::windows::process::CommandExt;
-    let _ = std::process::Command::new("explorer.exe")
+    let _ = crate::shell::explorer()
         .raw_arg(format!("/select,\"{path}\""))
         .spawn();
 }

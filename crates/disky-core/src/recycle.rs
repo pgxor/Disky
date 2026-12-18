@@ -292,6 +292,42 @@ mod tests {
         b
     }
 
+    /// `$I` files are written by unelevated programs: any bytes must be
+    /// refused or read safely, never panic.
+    #[test]
+    fn damaged_info_files_dont_panic() {
+        let mut seed = 0xD1B5_4A32_D192_ED03_u64;
+        let mut rand = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        let good = [
+            record(2, 1234, 1_700_000_000, r"C:\Users\me\a.txt"),
+            record(1, 99, 1_600_000_000, r"D:\x\y.bin"),
+        ];
+        for i in 0..20_000 {
+            let mut b = good[i % 2].clone();
+            for _ in 0..(rand() % 8) {
+                let at = (rand() as usize) % b.len();
+                b[at] = rand() as u8;
+            }
+            // Lengths near u32::MAX in the v2 name count.
+            if i % 5 == 0 && b.len() > 28 {
+                b[24..28].copy_from_slice(&(u32::MAX - (rand() % 4) as u32).to_le_bytes());
+            }
+            let cut = (rand() as usize) % (b.len() + 1);
+            let _ = parse_info(&b[..cut]);
+        }
+        let mut junk = vec![0u8; 4096];
+        for _ in 0..2_000 {
+            let n = (rand() as usize) % junk.len();
+            junk[..n].iter_mut().for_each(|x| *x = rand() as u8);
+            let _ = parse_info(&junk[..n]);
+        }
+    }
+
     #[test]
     fn reads_both_record_versions() {
         let p = r"C:\Users\me\Downloads\Résumé.pdf";

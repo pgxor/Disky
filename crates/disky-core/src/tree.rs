@@ -79,6 +79,9 @@ pub struct Tree {
     extra_records: std::collections::HashMap<u64, u32>,
     /// False once a live move put a node under a parent with a higher index.
     ordered: bool,
+    /// Counts changes after the scan, so callers can tell a cached result
+    /// (such as a map layout) is out of date.
+    edits: u64,
 }
 
 impl Tree {
@@ -99,6 +102,7 @@ impl Tree {
             mapped_len: (0, 0, 0),
             extra_records: std::collections::HashMap::new(),
             ordered: true,
+            edits: 0,
         };
         t.add(NONE, root_name, true, 0, 0, 0);
         t
@@ -364,6 +368,27 @@ impl Tree {
         s
     }
 
+    /// The node at a full path like `C:\Users\alex` (any case; the drive
+    /// part is ignored, `C:\` is the root), if it's in the tree.
+    pub fn find(&self, path: &str) -> Option<u32> {
+        let rest = match path.find(':') {
+            Some(i) => &path[i + 1..],
+            None => path,
+        };
+        let mut at = ROOT;
+        for part in rest
+            .split(['\\', '/'])
+            .filter(|p| !p.is_empty() && *p != ".")
+        {
+            at = self.children(at).find(|&c| {
+                let n = self.name(c);
+                n.eq_ignore_ascii_case(part)
+                    || (!n.is_ascii() && n.to_lowercase() == part.to_lowercase())
+            })?;
+        }
+        self.is_alive(at).then_some(at)
+    }
+
     /// Bytes of the tree data (in private memory, or in the mapped file).
     pub fn memory_bytes(&self) -> usize {
         size_of_val(self.nodes()) + self.names().len()
@@ -513,6 +538,27 @@ impl Tree {
         }
     }
 
+    /// Sets file `i`'s size on disk (after compressing it, say), and the
+    /// totals of the folders above it.
+    /// Changes since the scan (live updates, removals, new sizes).
+    pub fn edits(&self) -> u64 {
+        self.edits
+    }
+
+    pub fn set_disk_size(&mut self, i: u32, size: u64) {
+        self.edits += 1;
+        if !self.is_alive(i) || self.node(i).is_dir() {
+            return;
+        }
+        let old = self.node(i).size;
+        if old == size {
+            return;
+        }
+        self.nodes_mut()[i as usize].size = size;
+        let parent = self.node(i).parent;
+        self.adjust(parent, size as i64 - old as i64, 0, 0, 0);
+    }
+
     /// Adds deltas to `from` and every folder above it.
     fn adjust(&mut self, from: u32, size: i64, logical: i64, files: i64, mtime: u32) {
         let nodes = self.nodes_mut();
@@ -561,6 +607,7 @@ impl Tree {
 
     /// Takes MFT record `rec` out of the tree. Returns whether it was in it.
     pub fn live_remove(&mut self, rec: u64) -> bool {
+        self.edits += 1;
         let Some(i) = self.record_node(rec) else {
             return false;
         };
@@ -575,6 +622,7 @@ impl Tree {
     /// Disky deleted it, from any scan. Sizes and counts above it go down.
     /// Returns whether it was in the tree.
     pub fn remove_node(&mut self, i: u32) -> bool {
+        self.edits += 1;
         if i == ROOT || !self.is_alive(i) {
             return false;
         }
@@ -615,6 +663,7 @@ impl Tree {
         logical: u64,
         mtime: u32,
     ) -> Result<bool, Full> {
+        self.edits += 1;
         let Some(parent) = self.record_node(parent_rec) else {
             return Ok(false);
         };
@@ -704,6 +753,128 @@ impl Tree {
     }
 }
 
+// ── Saving and loading (see cache.rs) ─────────────────────────────────
+
+/// A tree's contents, for writing to a file.
+pub(crate) struct Raw<'a> {
+    pub nodes: &'a [Node],
+    pub names: &'a str,
+    pub records: &'a [u32],
+    pub extra: &'a std::collections::HashMap<u64, u32>,
+    pub ordered: bool,
+}
+
+impl Tree {
+    pub(crate) fn raw(&self) -> Raw<'_> {
+        let records: &[u32] = match &self.store {
+            Store::Owned { records, .. } => records,
+            // Safety: as in `record_slot`.
+            Store::Mapped(m) => unsafe {
+                std::slice::from_raw_parts(m.part(2).as_ptr().cast::<u32>(), self.mapped_len.2)
+            },
+        };
+        Raw {
+            nodes: self.nodes(),
+            names: self.names(),
+            records,
+            extra: &self.extra_records,
+            ordered: self.ordered,
+        }
+    }
+
+    /// A tree over a mapped file (parts 0 nodes, 1 names, 2 records), whose
+    /// used lengths are `lens`. Nothing is trusted: the names must be UTF-8,
+    /// and `check` must pass, or this fails.
+    pub(crate) fn from_mapped(
+        m: crate::mapped::MappedFile,
+        lens: (usize, usize, usize),
+        extra: std::collections::HashMap<u64, u32>,
+        totals: (u64, u64),
+        ordered: bool,
+    ) -> Option<Tree> {
+        if lens.0 == 0
+            || lens.0 * size_of::<Node>() > m.part(0).len()
+            || lens.1 > m.part(1).len()
+            || lens.2 * 4 > m.part(2).len()
+            || std::str::from_utf8(&m.part(1)[..lens.1]).is_err()
+        {
+            return None;
+        }
+        let mut t = Tree {
+            store: Store::Mapped(m),
+            total_files: totals.0,
+            total_dirs: totals.1,
+            mapped_len: lens,
+            extra_records: extra,
+            ordered,
+            edits: 0,
+        };
+        t.check().then_some(t)
+    }
+
+    /// Whether every link in the tree is sound, so nothing that walks it can
+    /// index out of bounds or loop forever: links point inside the tree,
+    /// every child list is a plain chain whose members name that parent,
+    /// and following parents always ends. Clears `ordered` if it's untrue.
+    fn check(&mut self) -> bool {
+        let nodes = self.nodes();
+        let len = nodes.len();
+        let ok = |i: u32| i == NONE || (i as usize) < len;
+        if len == 0 || nodes[0].parent != NONE || !nodes[0].is_dir() {
+            return false;
+        }
+        let mut ordered = self.ordered;
+        for (i, n) in nodes.iter().enumerate() {
+            if !ok(n.parent) || !ok(n.first_child) || !ok(n.next_sibling) {
+                return false;
+            }
+            if n.parent != NONE && n.parent as usize >= i {
+                ordered = false;
+            }
+        }
+        // Each node is in at most one child list, under its own parent.
+        let mut listed = vec![false; len];
+        for (p, n) in nodes.iter().enumerate() {
+            let mut c = n.first_child;
+            while c != NONE {
+                let ci = c as usize;
+                if listed[ci] || nodes[ci].parent != p as u32 {
+                    return false;
+                }
+                listed[ci] = true;
+                c = nodes[ci].next_sibling;
+            }
+        }
+        // No parent loops: 0 unknown, 1 being followed, 2 known to end.
+        let mut state = vec![0u8; len];
+        let mut chain = Vec::new();
+        for start in 0..len {
+            let mut i = start;
+            while state[i] == 0 {
+                state[i] = 1;
+                chain.push(i);
+                match nodes[i].parent {
+                    NONE => break,
+                    p => i = p as usize,
+                }
+            }
+            if state[i] == 1 && nodes[i].parent != NONE {
+                return false;
+            }
+            for &c in &chain {
+                state[c] = 2;
+            }
+            chain.clear();
+        }
+        let records = self.raw().records;
+        if !records.iter().all(|&r| ok(r)) || !self.extra_records.values().all(|&r| ok(r)) {
+            return false;
+        }
+        self.ordered = ordered;
+        true
+    }
+}
+
 pub struct Children<'a> {
     nodes: &'a [Node],
     next: u32,
@@ -746,6 +917,10 @@ mod tests {
         assert_eq!(t.path(a), r"C:\Users\a.bin");
         assert_eq!(t.path(ROOT), r"C:\");
         assert_eq!(t.sorted_children(users)[0], a + 1);
+        assert_eq!(t.find(r"c:\USERS\A.BIN"), Some(a));
+        assert_eq!(t.find(r"C:\Users\"), Some(users));
+        assert_eq!(t.find(r"C:\"), Some(ROOT));
+        assert_eq!(t.find(r"C:\Nope"), None);
     }
 
     fn live_changes(spill: bool) {

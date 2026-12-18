@@ -229,9 +229,331 @@ pub fn find_with(
     groups
 }
 
+// ── Hard links ──────────────────────────────────────────────────────────
+
+fn open_checked(path: &str, access: u32, share: u32) -> io::Result<File> {
+    use std::os::windows::io::AsRawHandle;
+    let f = std::fs::OpenOptions::new()
+        .access_mode(access)
+        .share_mode(share)
+        .open(path)?;
+    if !crate::safedel::is_at(f.as_raw_handle() as _, std::path::Path::new(path)) {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "the file leads somewhere else",
+        ));
+    }
+    Ok(f)
+}
+
+/// Replaces the file at `dup` with a hard link to the file at `keep`: both
+/// paths keep working and show the same contents, stored once. Returns the
+/// space freed (the old copy's size on disk).
+///
+/// The two are compared byte for byte first, while nobody can write to
+/// either, and the link is made from the open `keep` file into the open,
+/// checked folder of `dup`, so nothing can be swapped in between. Refused
+/// for files on different drives, files that differ, and names that are
+/// already the same file.
+pub fn link_copy(keep: &str, dup: &str) -> io::Result<u64> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Wdk::Storage::FileSystem::{FileLinkInformation, FileLinkInformationEx};
+    const FILE_READ_DATA: u32 = 0x1;
+    const FILE_READ_ATTRIBUTES: u32 = 0x80;
+    const FILE_WRITE_ATTRIBUTES: u32 = 0x100;
+    let refuse = |why: &str| Err(io::Error::other(why.to_string()));
+
+    // No write sharing: neither can change while they're compared.
+    let mut a = open_checked(
+        keep,
+        FILE_READ_DATA | FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES,
+        0x1,
+    )?;
+    let mut b = open_checked(dup, FILE_READ_DATA | FILE_READ_ATTRIBUTES, 0x1 | 0x4)?;
+    let (ia, ib) = (file_id(&a), file_id(&b));
+    match (ia, ib) {
+        (Some(x), Some(y)) if x.0 != y.0 => return refuse("they're on different drives"),
+        (Some(x), Some(y)) if x == y => return refuse("they're already the same file"),
+        (Some(_), Some(_)) => {}
+        _ => return refuse("couldn't identify the files"),
+    }
+    let (la, lb) = (a.metadata()?.len(), b.metadata()?.len());
+    if la != lb {
+        return refuse("they're no longer the same size");
+    }
+    let mut x = vec![0u8; BUF];
+    let mut y = vec![0u8; BUF];
+    loop {
+        let n = read_up_to(&mut a, &mut x)?;
+        let m = read_up_to(&mut b, &mut y)?;
+        if n != m || x[..n] != y[..m] {
+            return refuse("their contents differ now");
+        }
+        if n == 0 {
+            break;
+        }
+    }
+    let freed = crate::compress::disk_size(b.as_raw_handle() as _).unwrap_or(lb);
+
+    let dup_path = std::path::Path::new(dup);
+    let (Some(dir), Some(name)) = (dup_path.parent(), dup_path.file_name()) else {
+        return refuse("not a file path");
+    };
+    let dir = crate::safedel::open_dir_exact(dir)?;
+    let link = |class: i32, flags: u32| {
+        let (buf, size) = crate::safedel::name_info(flags, dir.as_raw_handle() as _, name);
+        crate::safedel::nt_set(a.as_raw_handle() as _, buf.as_ptr().cast(), size, class)
+    };
+    // Replace if it exists, with POSIX semantics (the old copy may still be
+    // open, by us); then the classic form after closing our handle to it.
+    if link(FileLinkInformationEx, 0x1 | 0x2) {
+        return Ok(freed);
+    }
+    drop(b);
+    if link(FileLinkInformation, 1) {
+        return Ok(freed);
+    }
+    Err(io::Error::last_os_error())
+}
+
+/// BLAKE3 of a whole file (no cloud placeholders).
+pub fn hash_file(path: &str, len: u64) -> Option<Hash> {
+    let c = Candidate {
+        id: 0,
+        len,
+        path: path.to_string(),
+    };
+    full(&c, &AtomicU64::new(0), &AtomicBool::new(false))
+}
+
+// ── Duplicate folders ───────────────────────────────────────────────────
+
+/// Folders whose whole contents look the same: the same names, structure
+/// and file lengths, from the scan alone (no disk reads). Only the
+/// outermost of nested matches is kept; each group is two or more folders
+/// of `min` bytes or more, largest first. `skip` leaves folders out
+/// (Windows and program folders).
+pub fn similar_folders(t: &crate::Tree, min: u64, skip: &dyn Fn(u32) -> bool) -> Vec<Vec<u32>> {
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::{Hash as _, Hasher};
+    let mut order = Vec::new();
+    t.below(crate::ROOT, |i, _| order.push(i));
+    // Children before parents.
+    let mut sig: HashMap<u32, u64> = HashMap::new();
+    for &i in order.iter().rev() {
+        let n = t.node(i);
+        if !n.is_dir() {
+            continue;
+        }
+        let mut kids: Vec<(String, bool, u64)> = t
+            .children(i)
+            .map(|c| {
+                let cn = t.node(c);
+                let v = if cn.is_dir() {
+                    sig.get(&c).copied().unwrap_or(0)
+                } else {
+                    cn.logical
+                };
+                (t.name(c).to_lowercase(), cn.is_dir(), v)
+            })
+            .collect();
+        kids.sort_unstable();
+        let mut h = DefaultHasher::new();
+        kids.hash(&mut h);
+        sig.insert(i, h.finish());
+    }
+    let mut by_sig: HashMap<(u64, u64, u32), Vec<u32>> = HashMap::new();
+    for (&i, &s) in &sig {
+        let n = t.node(i);
+        if n.logical >= min && n.files > 0 && !skip(i) && t.is_alive(i) {
+            by_sig.entry((s, n.logical, n.files)).or_default().push(i);
+        }
+    }
+    let mut groups: Vec<Vec<u32>> = by_sig.into_values().filter(|g| g.len() > 1).collect();
+    // Drop folders whose parent is itself in a group: the parents cover them.
+    let grouped: std::collections::HashSet<u32> = groups.iter().flatten().copied().collect();
+    for g in &mut groups {
+        g.retain(|&f| !grouped.contains(&t.node(f).parent));
+        g.sort_unstable();
+    }
+    groups.retain(|g| g.len() > 1);
+    groups.sort_by_key(|g| std::cmp::Reverse(t.node(g[0]).size * (g.len() as u64 - 1)));
+    groups
+}
+
+/// One file of a candidate folder: its path relative to the folder, its
+/// node, full path and length.
+#[derive(Clone, Debug)]
+pub struct FolderFile {
+    pub rel: String,
+    pub id: u32,
+    pub path: String,
+    pub len: u64,
+}
+
+/// Splits each group of similar folders (`similar_folders`, with their
+/// files) into the folders that really are identical, file by file.
+/// `known` gives files already hashed (node -> group number from `find`):
+/// two files in the same group are equal without reading them again.
+pub fn identical_folders(
+    candidates: Vec<Vec<(u32, Vec<FolderFile>)>>,
+    known: &HashMap<u32, usize>,
+    cancel: &AtomicBool,
+) -> Vec<Vec<u32>> {
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+    enum Key {
+        Empty,
+        Group(usize),
+        Hash(Hash),
+    }
+    let mut out = Vec::new();
+    for group in candidates {
+        if cancel.load(Ordering::Relaxed) {
+            return Vec::new();
+        }
+        // Per folder: its files' contents in relative-path order.
+        let keyed: Vec<(u32, Option<Vec<Key>>)> = group
+            .into_par_iter()
+            .map(|(folder, mut files)| {
+                files.sort_by(|a, b| a.rel.cmp(&b.rel));
+                let keys: Option<Vec<Key>> = files
+                    .iter()
+                    .map(|f| {
+                        if cancel.load(Ordering::Relaxed) {
+                            None
+                        } else if f.len == 0 {
+                            Some(Key::Empty)
+                        } else if let Some(&g) = known.get(&f.id) {
+                            Some(Key::Group(g))
+                        } else {
+                            hash_file(&f.path, f.len).map(Key::Hash)
+                        }
+                    })
+                    .collect();
+                let names: Vec<String> = files.iter().map(|f| f.rel.to_lowercase()).collect();
+                (folder, keys.map(|k| (names, k)))
+            })
+            .map(|(f, k)| {
+                (
+                    f,
+                    k.map(|(names, keys)| {
+                        // Names are part of the key: same contents under
+                        // other names isn't the same folder.
+                        let mut v = keys;
+                        let mut h = blake3::Hasher::new();
+                        for n in names {
+                            h.update(n.as_bytes());
+                            h.update(&[0]);
+                        }
+                        v.push(Key::Hash(*h.finalize().as_bytes()));
+                        v
+                    }),
+                )
+            })
+            .collect();
+        let mut by_key: HashMap<Vec<Key>, Vec<u32>> = HashMap::new();
+        for (folder, keys) in keyed {
+            if let Some(k) = keys {
+                by_key.entry(k).or_default().push(folder);
+            }
+        }
+        out.extend(by_key.into_values().filter(|g| g.len() > 1));
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn links_identical_copies_only() {
+        let dir = std::env::temp_dir().join(format!("disky-link-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let data: Vec<u8> = (0..300_000u32).map(|i| (i % 253) as u8).collect();
+        let (k, d, other) = (
+            dir.join("keep.bin"),
+            dir.join("dup.bin"),
+            dir.join("other.bin"),
+        );
+        std::fs::write(&k, &data).unwrap();
+        std::fs::write(&d, &data).unwrap();
+        let mut changed = data.clone();
+        changed[150_000] ^= 1;
+        std::fs::write(&other, &changed).unwrap();
+        let s = |p: &std::path::Path| p.to_string_lossy().into_owned();
+
+        assert!(link_copy(&s(&k), &s(&other)).is_err(), "different contents");
+        assert_eq!(std::fs::read(&other).unwrap(), changed);
+        let freed = link_copy(&s(&k), &s(&d)).unwrap();
+        assert!(freed >= 300_000);
+        assert_eq!(std::fs::read(&d).unwrap(), data);
+        // Now one file with two names.
+        let id = |p: &std::path::Path| file_id(&File::open(p).unwrap()).unwrap();
+        assert_eq!(id(&k), id(&d));
+        assert!(link_copy(&s(&k), &s(&d)).is_err(), "already the same file");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn finds_identical_folders() {
+        let dir = std::env::temp_dir().join(format!("disky-dfolders-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        // a and b are copies; c has the same names and sizes but one byte differs.
+        let files = [("x.bin", vec![1u8; 5000]), ("sub/y.txt", b"hello".to_vec())];
+        let mut t = crate::Tree::new("T:");
+        let mut folders = Vec::new();
+        for (k, name) in ["a", "b", "c"].iter().enumerate() {
+            let f = t.add(crate::ROOT, name, true, 0, 0, 0);
+            let sub = t.add(f, "sub", true, 0, 0, 0);
+            folders.push((f, sub));
+            for (rel, data) in &files {
+                let mut data = data.clone();
+                if k == 2 && rel.ends_with(".bin") {
+                    data[10] = 9;
+                }
+                let p = dir.join(name).join(rel);
+                std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+                std::fs::write(&p, &data).unwrap();
+            }
+        }
+        // Nodes are added after the folders, in the same order per folder.
+        let mut ids = Vec::new();
+        for (k, &(f, sub)) in folders.iter().enumerate() {
+            let x = t.add(f, "x.bin", false, 8192, 5000, 1);
+            let y = t.add(sub, "y.txt", false, 4096, 5, 1);
+            ids.push((k, x, y));
+        }
+        t.finish();
+        let groups = similar_folders(&t, 0, &|_| false);
+        assert_eq!(groups.len(), 1, "{groups:?}");
+        assert_eq!(groups[0].len(), 3);
+
+        let cands = vec![
+            ids.iter()
+                .map(|&(k, x, y)| {
+                    let base = dir.join(["a", "b", "c"][k]);
+                    let ff = |rel: &str, id: u32, len: u64| FolderFile {
+                        rel: rel.into(),
+                        id,
+                        path: base.join(rel).to_string_lossy().into_owned(),
+                        len,
+                    };
+                    (
+                        folders[k].0,
+                        vec![ff("x.bin", x, 5000), ff(r"sub\y.txt", y, 5)],
+                    )
+                })
+                .collect(),
+        ];
+        let same = identical_folders(cands, &HashMap::new(), &AtomicBool::new(false));
+        assert_eq!(same.len(), 1);
+        let mut g = same[0].clone();
+        g.sort_unstable();
+        assert_eq!(g, vec![folders[0].0, folders[1].0]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn finds_copies_but_not_lookalikes_or_hard_links() {

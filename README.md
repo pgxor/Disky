@@ -46,6 +46,10 @@ memory than a browser tab.
 - **Browse in the table like in File Explorer.** Double-click a folder to open it, use the ".." row, Back and Forward (buttons, <kbd>Alt</kbd>+arrows or the mouse's side buttons) or Up. Click a column title to sort by name, size or file count.
 - **Resize the table and the map** by dragging the handle between them; double-click it for the usual split. The width is remembered.
 - **Right-click anything**, a row or a tile on the map: Open, Open in File Explorer, Show in File Explorer, Copy path or name, Properties, Protect this folder, Move to the Recycle Bin or Delete permanently.
+- **Search with filters.** Type words, wildcards and filters in the search box, all combined: `*.iso`, `>1GB`, `<=10MB`, `ext:mp4,mkv`, `older:1y`, `newer:7d`, `type:folder`, `kind:video`, `"exact phrase"`. The search runs on every core.
+- **Compress to save space.** Right-click files or folders for *Compress to save space*: Windows' own transparent compression (XPRESS or LZX, chosen in Settings), so files open as before. Files that don't shrink, already-compressed formats and system files are skipped, and *Uncompress* undoes it.
+- **Export** a folder as a CSV list or a self-contained HTML report (right-click a folder) into `Documents\Disky`.
+- **Owner column** (Settings › Disk Map) shows who owns each item, looked up only for the rows shown.
 - **Select several items** with <kbd>Ctrl</kbd>+click, <kbd>Shift</kbd>+click, <kbd>Shift</kbd>+arrows or <kbd>Ctrl</kbd>+<kbd>A</kbd>, then delete them together. Folders can be deleted with everything in them; the drive root, Windows and program folders, user profile folders and your protected folders are always refused. The map and all totals update right away, without a rescan.
 
 ### Largest Files and Forgotten Files
@@ -59,6 +63,8 @@ memory than a browser tab.
 - Finds files with identical contents: same length first, then a fingerprint of each file's start and end, then a full BLAKE3 hash, so only real candidates are read in full.
 - Hard links (one file with two names) aren't reported, since removing one frees nothing.
 - Shows how much space each set wastes, and can tick every extra copy (keeping the oldest) in one click.
+- **Duplicate folders:** whole folders whose files are all identical are listed as one set, ahead of the files inside them.
+- **Replace with links:** instead of deleting extra copies, turn them into NTFS hard links to the copy you keep. Every path keeps working and the space is freed; they become one file, so changing it through one path changes it everywhere.
 - **You can never select every copy of a file.** One always stays.
 
 ### History
@@ -71,7 +77,13 @@ memory than a browser tab.
 - Only programs that are actually installed are checked, and the list shows the size, file count and folder for each item, grouped into Windows, web browsers, applications, games and so on.
 - **Safe by default:** caches, temp files and logs are ticked. Items that remove things you might want (cookies, history, saved sessions, settings, event logs, installer caches) are listed but never ticked for you, and rules that come with a warning show it.
 - Disky never follows junctions or symbolic links, never touches cloud placeholder files, skips files that programs have open, and refuses any rule that would sweep a whole top-level folder such as a drive, Windows, Program Files or your Documents.
-- Pure clean-up: no registry "cleaning", no shredding and no free-space wiping. Junk is deleted normally, so the space comes back straight away.
+- **Show files** on any item lists exactly what it would clean, largest first.
+- Pure clean-up: no registry "cleaning", no shredding and no free-space wiping. Junk is deleted normally, so the space comes back straight away, or moved to the Recycle Bin if you prefer (Settings › Junk Sweeper).
+- **Your own rules:** a `rules.ini` in `%LOCALAPPDATA%\Disky` in Winapp2's format (Settings › Junk Sweeper › Open file, which starts it with examples), or one-line rules typed into Settings.
+
+### Hidden Space
+- Shows the space Windows uses where you don't normally look: the hibernation file, the page and swap files, System Restore and shadow copies, the component store (WinSxS), `Windows.old`, Delivery Optimization and Windows Update downloads, crash dumps, the installer cache and reserved storage.
+- Each comes with what it is and the safe, built-in way to shrink it (for example turning off hibernation, cleaning the component store with DISM, or opening the right Windows settings page), always after a confirmation.
 
 ### Recycle Bin
 - Everything you've deleted, on every drive, largest first, with where it came from and when. The sidebar shows how much space it takes.
@@ -91,6 +103,13 @@ Everything Disky does can be tuned, in eleven sections with a search box that fi
 - **Appearance:** light or dark theme (or follow Windows), size units (Windows KB, IEC KiB, or SI kB like drive makers use) and interface size.
 - **Advanced & tools:** open or reload the settings file, save a copy to the desktop, open Disky's data and scan folders, free unused memory, restart, reset everything, and live diagnostics (memory, scan data, threads).
 
+### Opens instantly
+- When Disky closes, each NTFS drive's scan is kept in `%LOCALAPPDATA%\Disky\cache`. The next start loads it at once and catches up from the change journal, instead of scanning again. If the journal no longer covers the gap, or the file is damaged, Disky simply scans. Turn it off, or forget saved scans, in Settings › Scanning.
+
+### File Explorer and the command line
+- The installer can add **Analyze with Disky** to the right-click menu of folders, drives and folder backgrounds. The portable version can add the same for your account (Settings › Advanced & tools).
+- `Disky.exe D:\Games` opens Disky on that folder.
+
 ### Room for the map
 - **Collapsible sidebar** that shrinks to a slim strip of icons.
 - **Hideable summary cards** for used space, free space, file count and scan time.
@@ -105,6 +124,10 @@ After scanning an NTFS drive, Disky follows its **change journal**, the log NTFS
 
 ### Dark theme
 Light, dark, or the same as Windows (Settings › Appearance), including the title bar.
+
+### If something goes wrong
+If Disky ever stops on an error, it says so and writes the details to
+`%LOCALAPPDATA%\Disky\crash.log`. Attaching that file to an issue helps fix it.
 
 ## Keyboard shortcuts
 
@@ -134,7 +157,9 @@ From the [Releases](../../releases) page, get either:
 
 Both contain the same single `Disky.exe`, with no other files or runtimes needed, for 64-bit Windows 10 and 11. `SHA256SUMS.txt` lists their checksums.
 
-The releases aren't code-signed yet, so Windows SmartScreen may say it "protected your PC" the first time. Click **More info**, then **Run anyway**.
+Unless a release says it's signed, Windows SmartScreen may say it "protected your PC" the first time. Click **More info**, then **Run anyway**.
+
+Package manager manifests for winget, Scoop and Chocolatey are in `packaging\` (see `packaging\README.md`).
 
 Windows asks for administrator permission every time Disky starts (see
 [why](#why-does-disky-need-administrator-rights)).
@@ -175,6 +200,15 @@ This builds Disky and writes the portable zip, `SHA256SUMS.txt` and, if
 [Inno Setup](https://jrsoftware.org/isdl.php) is installed, the installer
 (`installer\disky.iss`) to `dist\`. On GitHub, pushing a tag such as `v0.1.0`
 runs `.github/workflows/release.yml`, which does the same and publishes a release.
+Every push runs `.github/workflows/ci.yml`: formatting, Clippy, tests and a build.
+
+**Code signing:** set `DISKY_SIGN_CERT` (a `.pfx` file) and
+`DISKY_SIGN_PASSWORD` before running `package.ps1`, and `Disky.exe` and the
+installer are signed and timestamped with `signtool`. On GitHub, add the
+secrets `SIGN_CERT_BASE64` (the `.pfx`, base64-encoded) and `SIGN_CERT_PASSWORD`.
+
+`tools\update_manifests.ps1` fills in the package manager manifests from a
+finished release.
 
 The icon is drawn by `tools\make_icon.ps1` and packed into
 `crates\disky-app\assets\disky.ico` by `tools\make_ico.py`.
@@ -185,8 +219,8 @@ The icon is drawn by `tools\make_icon.ps1` and packed into
 Most disk analyzers ask Windows for the contents of each folder, one at a time:
 hundreds of thousands of system calls. On NTFS, Disky opens the volume itself
 and reads its **Master File Table** (the index of every file on the drive) in
-large sequential blocks. A reader thread streams the table while the parser
-decodes each record's name, parent folder, timestamps and data runs. The
+large sequential blocks. A reader thread streams the table while every CPU
+core decodes records' names, parent folders, timestamps and data runs. The
 fastest Windows disk tools use the same technique, and it's why Disky needs
 administrator rights.
 

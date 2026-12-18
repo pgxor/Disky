@@ -23,13 +23,14 @@ pub const SECTIONS: [&str; 11] = [
     "About",
 ];
 
-const PAGES: [(i32, &str); 8] = [
+const PAGES: [(i32, &str); 9] = [
     (0, "Disk Map"),
     (1, "Largest Files"),
     (2, "Forgotten Files"),
     (3, "Duplicates"),
     (4, "History"),
     (5, "Junk Sweeper"),
+    (6, "Hidden Space"),
     (7, "Recycle Bin"),
     (8, "Settings"),
 ];
@@ -275,6 +276,25 @@ fn all_rows(a: &App) -> Vec<(i32, SettingRow)> {
     );
     add(
         1,
+        toggle(
+            "scan_cache",
+            "Remember scans between sessions",
+            "Keep each NTFS drive's scan in %LOCALAPPDATA%\\Disky\\cache when Disky closes. Next time it opens at once and catches up from the change journal, instead of scanning again. Uses about 50 MB of disk per million files.",
+            s.scan_cache,
+        ),
+    );
+    add(
+        1,
+        action(
+            "forget_cache",
+            "Forget saved scans",
+            "Delete every saved scan now, to free the space or start afresh. To stop saving them, turn off the switch above.",
+            "Forget",
+            false,
+        ),
+    );
+    add(
+        1,
         text(
             "spill_dir",
             "Folder for scan data",
@@ -310,6 +330,30 @@ fn all_rows(a: &App) -> Vec<(i32, SettingRow)> {
     );
 
     // Disk Map
+    add(
+        2,
+        toggle(
+            "show_owner",
+            "Show the Owner column",
+            "List who owns each file and folder in the Disk Map table. Looked up only for the rows shown.",
+            s.show_owner,
+        ),
+    );
+    add(
+        2,
+        choice(
+            "compress_algo",
+            "Compression for \"Compress to save space\"",
+            "Windows' own transparent compression: files stay usable as before. LZX saves the most and suits files that are read rarely; XPRESS 4K is quickest to read. Files that don't shrink are left as they were.",
+            &opts(&[
+                "XPRESS 4K (fastest)",
+                "XPRESS 8K",
+                "XPRESS 16K",
+                "LZX (smallest)",
+            ]),
+            s.compress_algo,
+        ),
+    );
     add(
         2,
         choice(
@@ -560,6 +604,25 @@ fn all_rows(a: &App) -> Vec<(i32, SettingRow)> {
     add(
         5,
         toggle(
+            "junk_to_bin",
+            "Clean into the Recycle Bin",
+            "Move junk files to the Recycle Bin instead of deleting them, so a clean can be undone. Slower, and frees no space until the bin is emptied.",
+            s.junk_to_bin,
+        ),
+    );
+    add(
+        5,
+        action(
+            "open_rules",
+            "Your rules file",
+            "Rules in winapp2.ini format, in %LOCALAPPDATA%\\Disky\\rules.ini, read at every scan. Opens it, with examples, in your text editor.",
+            "Open file",
+            false,
+        ),
+    );
+    add(
+        5,
+        toggle(
             "junk_autoscan",
             "Scan when the page opens",
             "Look for junk the first time you open the Junk Sweeper.",
@@ -787,6 +850,23 @@ fn all_rows(a: &App) -> Vec<(i32, SettingRow)> {
             false,
         ),
     );
+    if !installed() {
+        let on = crate::explorer_menu::is_added();
+        add(
+            9,
+            action(
+                "explorer_menu",
+                "\"Analyze with Disky\" in File Explorer",
+                if on {
+                    "Right-clicking a folder or drive offers to open it in this copy of Disky."
+                } else {
+                    "Add an entry to File Explorer's right-click menu on folders and drives, for this copy of Disky. The installer adds it for you."
+                },
+                if on { "Remove" } else { "Add" },
+                false,
+            ),
+        );
+    }
     add(
         9,
         action(
@@ -847,6 +927,27 @@ fn all_rows(a: &App) -> Vec<(i32, SettingRow)> {
             "Winapp2 (CC BY-SA 4.0) and BleachBit (GPL v3 or later)".into(),
         ),
     );
+    add(10, heading("Licences", ""));
+    for (name, licence) in LICENCES {
+        add(10, info(name, (*licence).into()));
+    }
+    add(
+        10,
+        info(
+            "Winapp2 attribution",
+            "Junk rules from Winapp2.ini by the Winapp2 community (github.com/MoscaDotTo/Winapp2), licensed CC BY-SA 4.0, used unchanged.".into(),
+        ),
+    );
+    add(
+        10,
+        info(
+            "BleachBit attribution",
+            "Cleaner definitions converted from BleachBit's CleanerML (bleachbit.org), GPL v3 or later.".into(),
+        ),
+    );
+    if let Some(repo) = option_env!("CARGO_PKG_REPOSITORY").filter(|r| !r.is_empty()) {
+        add(10, info("Source code", repo.into()));
+    }
     add(
         10,
         info(
@@ -855,6 +956,26 @@ fn all_rows(a: &App) -> Vec<(i32, SettingRow)> {
         ),
     );
     v
+}
+
+/// Third-party code built into Disky.exe.
+const LICENCES: &[(&str, &str)] = &[
+    ("Slint", "GPL v3 (Slint is used under its GPL v3 licence)"),
+    ("rayon", "MIT or Apache 2.0"),
+    (
+        "BLAKE3",
+        "CC0, Apache 2.0 or Apache 2.0 with LLVM exception",
+    ),
+    ("windows-sys", "MIT or Apache 2.0"),
+    ("Rust standard library", "MIT or Apache 2.0"),
+];
+
+/// Disky was installed by the installer (which adds the Explorer entry itself).
+fn installed() -> bool {
+    std::env::current_exe()
+        .ok()
+        .and_then(|e| e.parent().map(|d| d.join("unins000.exe").exists()))
+        .unwrap_or(false)
 }
 
 /// Live numbers about this Disky process.
@@ -999,7 +1120,13 @@ fn apply(ui: &AppWindow, a: &mut App, key: &str) {
             ui.set_dup_min(a.dupes.min);
         }
         "junk_disky" | "junk_bleachbit" | "junk_winapp2" | "junk_custom" | "junk_min_age_hours"
-        | "protected" => crate::junk_page::invalidate(a),
+        | "protected" | "junk_to_bin" => crate::junk_page::invalidate(a),
+        "scan_cache" => {
+            if !a.cfg.scan_cache {
+                disky_core::cache::remove_all();
+            }
+        }
+        "show_owner" => crate::refresh_rows(ui, a),
         "junk_hidden" => {}
         "bin_badge" => crate::recycle_page::badge(ui, a),
         "theme" => crate::theme::apply(ui, a.cfg.theme),
@@ -1078,7 +1205,7 @@ fn edit_text(ui: &AppWindow, a: &mut App, key: &str, value: &str) {
 
 fn open(path: &std::path::Path) {
     let _ = std::fs::create_dir_all(path);
-    let _ = std::process::Command::new("explorer.exe").arg(path).spawn();
+    let _ = crate::shell::explorer().arg(path).spawn();
 }
 
 fn history_dir() -> Option<std::path::PathBuf> {
@@ -1097,10 +1224,28 @@ fn ask(ui: &AppWindow, a: &mut App, key: &str, title: &str, body: &str, button: 
 fn run_action(ui: &AppWindow, a: &mut App, key: &str) -> bool {
     match key {
         "rescan" => return true,
+        "forget_cache" => {
+            disky_core::cache::remove_all();
+            a.cache_pos = None;
+            a.files_note = "Saved scans deleted.".into();
+        }
+        "open_rules" => crate::junk_page::open_rules_file(),
+        "explorer_menu" => {
+            a.files_note = if crate::explorer_menu::is_added() {
+                crate::explorer_menu::remove();
+                "Removed \"Analyze with Disky\" from File Explorer's menu.".into()
+            } else if crate::explorer_menu::add() {
+                "Added \"Analyze with Disky\" to File Explorer's menu for folders and drives."
+                    .into()
+            } else {
+                "Couldn't add the File Explorer entry.".into()
+            };
+        }
         "open_file" => {
             save(a);
             if let Some(f) = settings::file() {
-                let _ = std::process::Command::new("notepad.exe").arg(f).spawn();
+                // Through Explorer: the editor runs without admin rights.
+                crate::shell::open(&f.to_string_lossy());
             }
         }
         "reload" => {
@@ -1127,7 +1272,12 @@ fn run_action(ui: &AppWindow, a: &mut App, key: &str) -> bool {
                     .join("Desktop")
                     .join("Disky settings.ini")
             });
-            a.files_note = match desktop.map(|d| (std::fs::write(&d, a.cfg.to_text()), d)) {
+            a.files_note = match desktop.map(|d| {
+                (
+                    disky_core::safedel::write_file(&d, a.cfg.to_text().as_bytes()),
+                    d,
+                )
+            }) {
                 Some((Ok(()), d)) => format!("Saved a copy to {}.", d.display()),
                 Some((Err(e), _)) => format!("Couldn't save the copy: {e}"),
                 None => "Couldn't find your desktop.".into(),
@@ -1152,7 +1302,7 @@ fn run_action(ui: &AppWindow, a: &mut App, key: &str) -> bool {
             open(&dir);
         }
         "open_bin" => {
-            let _ = std::process::Command::new("explorer.exe")
+            let _ = crate::shell::explorer()
                 .arg("shell:RecycleBinFolder")
                 .spawn();
         }
@@ -1252,8 +1402,8 @@ pub fn confirmed(ui: &AppWindow) {
             "clear_hist_drive" => {
                 let letter = a.volumes.get(a.vol).map_or('C', |v| v.letter);
                 let f = history_dir().map(|d| d.join(format!("{letter}.txt")));
-                a.files_note = match f.map(std::fs::remove_file) {
-                    Some(Ok(())) | Some(Err(_)) => format!("Deleted the history of {letter}:."),
+                a.files_note = match f.map(|f| disky_core::safedel::delete_exact(&f)) {
+                    Some(_) => format!("Deleted the history of {letter}:."),
                     None => "There's no history folder.".into(),
                 };
             }

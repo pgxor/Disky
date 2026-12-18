@@ -610,6 +610,18 @@ pub fn open_menu(ui: &AppWindow, a: &mut App, n: u32, x: f32, y: f32) {
     }
 
     menu.push(separator());
+    if a.job.running() {
+        menu.push(entry("stop-compress", "Stop compressing", "", "close"));
+    } else if items.iter().any(|&m| blocked(a, t, m).is_none()) {
+        menu.push(entry("compress", "Compress to save space", "", "compress"));
+        menu.push(entry("uncompress", "Uncompress", "", "compress"));
+    }
+    if single && node.is_dir() {
+        menu.push(entry("export-csv", "Export list (CSV)", "", "export"));
+        menu.push(entry("export-html", "Export report (HTML)", "", "export"));
+    }
+
+    menu.push(separator());
     let reasons: Vec<&str> = items.iter().filter_map(|&m| blocked(a, t, m)).collect();
     let ok = items.len() - reasons.len();
     if ok == 0 {
@@ -756,6 +768,14 @@ pub fn menu_chosen(ui: &AppWindow, id: &str) {
                 clear_marks(a);
                 crate::refresh_selection(ui, a);
             }
+            "compress" => {
+                let algo = disky_core::compress::Algorithm::from_index(a.cfg.compress_algo);
+                crate::jobs::compress(ui, a, &items, Some(algo));
+            }
+            "uncompress" => crate::jobs::compress(ui, a, &items, None),
+            "stop-compress" => crate::jobs::stop(a),
+            "export-csv" => crate::jobs::export(ui, a, first, false),
+            "export-html" => crate::jobs::export(ui, a, first, true),
             "delete" | "delete-perm" => {
                 a.nav.marked = items.iter().copied().collect();
                 return ask_delete(ui, a, id == "delete-perm");
