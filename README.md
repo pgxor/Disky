@@ -44,6 +44,7 @@ memory than a browser tab.
 - **Small items stay readable.** Thousands of tiny files are merged into one grey "N small items" tile instead of becoming an unreadable mosaic.
 - **Show in Explorer** opens the selected file or folder in File Explorer.
 - **Browse in the table like in File Explorer.** Double-click a folder to open it, use the ".." row, Back and Forward (buttons, <kbd>Alt</kbd>+arrows or the mouse's side buttons) or Up. Click a column title to sort by name, size or file count.
+- **Resize the table and the map** by dragging the handle between them; double-click it for the usual split. The width is remembered.
 - **Right-click anything**, a row or a tile on the map: Open, Open in File Explorer, Show in File Explorer, Copy path or name, Properties, Protect this folder, Move to the Recycle Bin or Delete permanently.
 - **Select several items** with <kbd>Ctrl</kbd>+click, <kbd>Shift</kbd>+click, <kbd>Shift</kbd>+arrows or <kbd>Ctrl</kbd>+<kbd>A</kbd>, then delete them together. Folders can be deleted with everything in them; the drive root, Windows and program folders, user profile folders and your protected folders are always refused. The map and all totals update right away, without a rescan.
 

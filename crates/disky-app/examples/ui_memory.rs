@@ -880,6 +880,9 @@ fn main() -> Result<(), slint::PlatformError> {
                 r.render(&mut buf, W as usize);
             });
         }
+        if has("drag") {
+            drag_test(&ui, &win, &mut buf);
+        }
         if has("dbl") || has("dbl-replace") {
             double_click_test(&ui, &win, has("dbl-replace"));
         }
@@ -996,4 +999,49 @@ fn double_click_test(
         },
         opened.get()
     );
+}
+
+/// Drags the handle between the table and the map 200 px to the left,
+/// then 400 px to the right, and prints the map's width each time.
+fn drag_test(
+    ui: &AppWindow,
+    win: &slint::platform::software_renderer::MinimalSoftwareWindow,
+    buf: &mut [slint::Rgb8Pixel],
+) {
+    use slint::platform::{PointerEventButton, WindowEvent};
+    let frame = |buf: &mut [slint::Rgb8Pixel]| {
+        slint::platform::update_timers_and_animations();
+        win.request_redraw();
+        win.draw_if_needed(|r| {
+            r.render(buf, W as usize);
+        });
+    };
+    for dx in [-200.0f32, 400.0] {
+        let before = ui.get_map_width();
+        // The handle's middle: right padding 10, the map card (map + 2 x 5), half the 8 px handle.
+        let x = W as f32 - 10.0 - (before + 10.0) - 4.0;
+        let y = 500.0;
+        let at = |x: f32| slint::LogicalPosition::new(x, y);
+        win.dispatch_event(WindowEvent::PointerMoved { position: at(x) });
+        win.dispatch_event(WindowEvent::PointerPressed {
+            position: at(x),
+            button: PointerEventButton::Left,
+        });
+        for k in 1..=10 {
+            win.dispatch_event(WindowEvent::PointerMoved {
+                position: at(x + dx * k as f32 / 10.0),
+            });
+            frame(buf);
+        }
+        win.dispatch_event(WindowEvent::PointerReleased {
+            position: at(x + dx),
+            button: PointerEventButton::Left,
+        });
+        frame(buf);
+        println!(
+            "dragged {dx:+} px: map {before:.0} -> {:.0} px, table width {:.0}",
+            ui.get_map_width(),
+            ui.get_table_width()
+        );
+    }
 }

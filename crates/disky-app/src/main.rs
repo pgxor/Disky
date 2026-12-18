@@ -217,6 +217,7 @@ fn main() -> Result<(), slint::PlatformError> {
         if cfg.remember_layout {
             ui.set_sidebar_collapsed(cfg.sidebar_collapsed);
             ui.set_cards_hidden(cfg.cards_hidden);
+            ui.set_table_width(cfg.table_width as f32);
         }
         a.cfg = cfg;
         a.volumes = volumes::list();

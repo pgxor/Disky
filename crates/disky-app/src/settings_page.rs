@@ -1015,6 +1015,7 @@ fn apply(ui: &AppWindow, a: &mut App, key: &str) {
         "remember_layout" => {
             a.cfg.sidebar_collapsed = ui.get_sidebar_collapsed();
             a.cfg.cards_hidden = ui.get_cards_hidden();
+            a.cfg.table_width = ui.get_table_width().round() as i32;
         }
         _ => {}
     }
@@ -1220,9 +1221,17 @@ pub fn confirmed(ui: &AppWindow) {
         };
         match key.as_str() {
             "reset" => {
-                let layout = (a.cfg.sidebar_collapsed, a.cfg.cards_hidden);
+                let layout = (
+                    a.cfg.sidebar_collapsed,
+                    a.cfg.cards_hidden,
+                    a.cfg.table_width,
+                );
                 a.cfg = Settings::default();
-                (a.cfg.sidebar_collapsed, a.cfg.cards_hidden) = layout;
+                (
+                    a.cfg.sidebar_collapsed,
+                    a.cfg.cards_hidden,
+                    a.cfg.table_width,
+                ) = layout;
                 for k in [
                     "size_units",
                     "show_system",
@@ -1266,6 +1275,7 @@ pub fn layout_changed(ui: &AppWindow) {
         if a.cfg.remember_layout {
             a.cfg.sidebar_collapsed = ui.get_sidebar_collapsed();
             a.cfg.cards_hidden = ui.get_cards_hidden();
+            a.cfg.table_width = ui.get_table_width().round() as i32;
             save(a);
         }
     });

@@ -1640,6 +1640,8 @@ export component AppWindow inherits Window {
     in-out property <bool> sidebar-collapsed: false;
     in-out property <bool> cards-hidden: false;
     in-out property <bool> map-full: false;
+    // The Disk Map table's width; the map takes the rest. Dragged with the handle.
+    in-out property <length> table-width: 430px;
     out property <length> map-width: map-area.width;
     out property <length> map-height: map-area.height;
 
@@ -2019,161 +2021,202 @@ export component AppWindow inherits Window {
                 }
 
                 // Table + treemap
-                Rectangle {
+                panes := Rectangle {
                     vertical-stretch: 1;
                     HorizontalLayout {
-                        spacing: 8px;
+                        spacing: 0px;
 
-                        if !root.map-full : Rectangle {
-                            horizontal-stretch: 1;
-                            min-width: 300px;
-                            background: Theme.card;
-                            border-radius: 10px;
-                            border-width: 1px;
-                            border-color: Theme.line;
-                            clip: true;
-                            VerticalLayout {
-                                if root.buckets.length > 0 : VerticalLayout {
-                                    padding: 6px;
-                                    padding-top: 8px;
-                                    spacing: 1px;
-                                    HorizontalLayout {
-                                        height: 22px;
-                                        padding-left: 4px;
-                                        padding-right: 4px;
-                                        Text { text: root.buckets-title; font-size: 12px; font-weight: 600; color: Theme.text; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
-                                        Text { text: "Click a row to filter and highlight it on the map"; font-size: 10px; color: Theme.text-faint; vertical-alignment: center; overflow: elide; horizontal-alignment: right; horizontal-stretch: 1; min-width: 0px; }
-                                    }
-                                    for b[i] in root.buckets : BucketRow {
-                                        item: b;
-                                        clicked => {
-                                            root.bucket-clicked(i);
-                                            keys.focus();
+                        // The table keeps its chosen width; the map takes the rest. On a
+                        // narrow window both shrink.
+                        if !root.map-full : HorizontalLayout {
+                            spacing: 0px;
+                            horizontal-stretch: 0;
+                            table-pane := Rectangle {
+                                horizontal-stretch: 0;
+                                min-width: 240px;
+                                preferred-width: root.table-width;
+                                background: Theme.card;
+                                border-radius: 10px;
+                                border-width: 1px;
+                                border-color: Theme.line;
+                                clip: true;
+                                VerticalLayout {
+                                    if root.buckets.length > 0 : VerticalLayout {
+                                        padding: 6px;
+                                        padding-top: 8px;
+                                        spacing: 1px;
+                                        HorizontalLayout {
+                                            height: 22px;
+                                            padding-left: 4px;
+                                            padding-right: 4px;
+                                            Text { text: root.buckets-title; font-size: 12px; font-weight: 600; color: Theme.text; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                                            Text { text: "Click a row to filter and highlight it on the map"; font-size: 10px; color: Theme.text-faint; vertical-alignment: center; overflow: elide; horizontal-alignment: right; horizontal-stretch: 1; min-width: 0px; }
+                                        }
+                                        for b[i] in root.buckets : BucketRow {
+                                            item: b;
+                                            clicked => {
+                                                root.bucket-clicked(i);
+                                                keys.focus();
+                                            }
                                         }
                                     }
-                                }
-                                if root.buckets.length > 0 : Rectangle { height: 1px; background: Theme.line; }
-                                Rectangle {
-                                    height: 28px;
-                                    HorizontalLayout {
-                                        padding-left: 10px;
-                                        padding-right: 22px;
-                                        spacing: 10px;
-                                        SortHeader {
-                                            text: root.name-header;
-                                            horizontal-stretch: 46;
-                                            enabled: root.sortable;
-                                            active: root.sort-key == 1;
-                                            desc: root.sort-desc;
-                                            clicked => { root.sort-clicked(1); keys.focus(); }
-                                        }
-                                        SortHeader {
-                                            text: "SIZE";
-                                            horizontal-stretch: 16;
-                                            align: right;
-                                            enabled: root.sortable;
-                                            active: root.sort-key == 0 || !root.sortable;
-                                            desc: root.sort-desc || !root.sortable;
-                                            clicked => { root.sort-clicked(0); keys.focus(); }
-                                        }
-                                        SortHeader {
-                                            text: "SHARE";
-                                            horizontal-stretch: 22;
-                                            enabled: root.sortable;
-                                            clicked => { root.sort-clicked(0); keys.focus(); }
-                                        }
-                                        SortHeader {
-                                            text: root.files-header;
-                                            horizontal-stretch: 14;
-                                            align: right;
-                                            enabled: root.sortable;
-                                            active: root.sort-key == 2;
-                                            desc: root.sort-desc;
-                                            clicked => { root.sort-clicked(2); keys.focus(); }
-                                        }
-                                    }
+                                    if root.buckets.length > 0 : Rectangle { height: 1px; background: Theme.line; }
                                     Rectangle {
-                                        x: 0;
-                                        y: parent.height - 1px;
-                                        width: parent.width;
-                                        height: 1px;
-                                        background: Theme.line;
+                                        height: 28px;
+                                        HorizontalLayout {
+                                            padding-left: 10px;
+                                            padding-right: 22px;
+                                            spacing: 10px;
+                                            SortHeader {
+                                                text: root.name-header;
+                                                horizontal-stretch: 46;
+                                                enabled: root.sortable;
+                                                active: root.sort-key == 1;
+                                                desc: root.sort-desc;
+                                                clicked => { root.sort-clicked(1); keys.focus(); }
+                                            }
+                                            SortHeader {
+                                                text: "SIZE";
+                                                horizontal-stretch: 16;
+                                                align: right;
+                                                enabled: root.sortable;
+                                                active: root.sort-key == 0 || !root.sortable;
+                                                desc: root.sort-desc || !root.sortable;
+                                                clicked => { root.sort-clicked(0); keys.focus(); }
+                                            }
+                                            SortHeader {
+                                                text: "SHARE";
+                                                horizontal-stretch: 22;
+                                                enabled: root.sortable;
+                                                clicked => { root.sort-clicked(0); keys.focus(); }
+                                            }
+                                            SortHeader {
+                                                text: root.files-header;
+                                                horizontal-stretch: 14;
+                                                align: right;
+                                                enabled: root.sortable;
+                                                active: root.sort-key == 2;
+                                                desc: root.sort-desc;
+                                                clicked => { root.sort-clicked(2); keys.focus(); }
+                                            }
+                                        }
+                                        Rectangle {
+                                            x: 0;
+                                            y: parent.height - 1px;
+                                            width: parent.width;
+                                            height: 1px;
+                                            background: Theme.line;
+                                        }
+                                    }
+                                    table-list := ListView {
+                                        vertical-stretch: 1;
+                                        // Keeps the row Rust asks for in view.
+                                        property <int> tick: root.scroll-tick;
+                                        changed tick => {
+                                            if (root.scroll-row * 28px < -self.content-y) {
+                                                self.content-y = -root.scroll-row * 28px;
+                                            } else if ((root.scroll-row + 1) * 28px > -self.content-y + self.visible-height) {
+                                                self.content-y = min(0px, -((root.scroll-row + 1) * 28px - self.visible-height));
+                                            }
+                                        }
+                                        for r in root.rows : TableRow {
+                                            entry: r;
+                                            clicked(ctrl, shift) => {
+                                                if (r.up) {
+                                                    root.go-up();
+                                                } else {
+                                                    root.row-clicked(r.node, ctrl, shift);
+                                                }
+                                                keys.focus();
+                                            }
+                                            opened => {
+                                                if (!r.up) {
+                                                    root.row-opened(r.node);
+                                                }
+                                            }
+                                            menu(x, y) => {
+                                                root.row-menu(r.node, x, y);
+                                            }
+                                            back => { root.go-back(); }
+                                            forward => { root.go-forward(); }
+                                        }
+                                    }
+                                    Rectangle { height: 1px; background: Theme.line; }
+                                    HorizontalLayout {
+                                        height: 34px;
+                                        padding-left: 10px;
+                                        padding-right: 6px;
+                                        spacing: 6px;
+                                        Text {
+                                            text: root.marked-count > 0 ? root.marked-text : root.table-footer;
+                                            font-size: 11px;
+                                            font-weight: root.marked-count > 0 ? 600 : 400;
+                                            color: root.marked-count > 0 ? Theme.text-strong : Theme.text-faint;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                            horizontal-stretch: 1;
+                                            min-width: 0px;
+                                        }
+                                        if root.marked-count > 0 : VerticalLayout {
+                                            alignment: center;
+                                            ToolButton {
+                                                icon: Icons.close;
+                                                label: "Clear the selection (Esc)";
+                                                clicked => { root.marked-clear(); keys.focus(); }
+                                            }
+                                        }
+                                        if root.marked-count > 0 : VerticalLayout {
+                                            alignment: center;
+                                            PrimaryButton {
+                                                danger: true;
+                                                enabled: !root.deleting && !root.scanning;
+                                                icon: Icons.trash;
+                                                text: root.deleting ? "Deleting…" : "Delete…";
+                                                clicked => { root.map-delete(false); keys.focus(); }
+                                            }
+                                        }
                                     }
                                 }
-                                table-list := ListView {
-                                    vertical-stretch: 1;
-                                    // Keeps the row Rust asks for in view.
-                                    property <int> tick: root.scroll-tick;
-                                    changed tick => {
-                                        if (root.scroll-row * 28px < -self.content-y) {
-                                            self.content-y = -root.scroll-row * 28px;
-                                        } else if ((root.scroll-row + 1) * 28px > -self.content-y + self.visible-height) {
-                                            self.content-y = min(0px, -((root.scroll-row + 1) * 28px - self.visible-height));
-                                        }
-                                    }
-                                    for r in root.rows : TableRow {
-                                        entry: r;
-                                        clicked(ctrl, shift) => {
-                                            if (r.up) {
-                                                root.go-up();
-                                            } else {
-                                                root.row-clicked(r.node, ctrl, shift);
-                                            }
-                                            keys.focus();
-                                        }
-                                        opened => {
-                                            if (!r.up) {
-                                                root.row-opened(r.node);
-                                            }
-                                        }
-                                        menu(x, y) => {
-                                            root.row-menu(r.node, x, y);
-                                        }
-                                        back => { root.go-back(); }
-                                        forward => { root.go-forward(); }
-                                    }
+                            }
+                            // The handle between the table and the map: drag it to resize them.
+                            Rectangle {
+                                width: 8px;
+                                accessible-role: slider;
+                                accessible-label: "Resize the table and the map";
+                                Rectangle {
+                                    x: (parent.width - self.width) / 2;
+                                    y: (parent.height - self.height) / 2;
+                                    width: split-ta.pressed || split-ta.has-hover ? 3px : 2px;
+                                    height: split-ta.pressed || split-ta.has-hover ? 56px : 32px;
+                                    border-radius: 1.5px;
+                                    background: split-ta.pressed ? Theme.accent : (split-ta.has-hover ? Theme.accent-line : Theme.line-strong);
+                                    animate height, background { duration: 100ms; }
                                 }
-                                Rectangle { height: 1px; background: Theme.line; }
-                                HorizontalLayout {
-                                    height: 34px;
-                                    padding-left: 10px;
-                                    padding-right: 6px;
-                                    spacing: 6px;
-                                    Text {
-                                        text: root.marked-count > 0 ? root.marked-text : root.table-footer;
-                                        font-size: 11px;
-                                        font-weight: root.marked-count > 0 ? 600 : 400;
-                                        color: root.marked-count > 0 ? Theme.text-strong : Theme.text-faint;
-                                        vertical-alignment: center;
-                                        overflow: elide;
-                                        horizontal-stretch: 1;
-                                        min-width: 0px;
-                                    }
-                                    if root.marked-count > 0 : VerticalLayout {
-                                        alignment: center;
-                                        ToolButton {
-                                            icon: Icons.close;
-                                            label: "Clear the selection (Esc)";
-                                            clicked => { root.marked-clear(); keys.focus(); }
+                                split-ta := TouchArea {
+                                    mouse-cursor: MouseCursor.col-resize;
+                                    moved => {
+                                        if (self.pressed && panes.width > 0px) {
+                                            root.table-width = max(240px, min(panes.width - 8px - 320px, table-pane.width + self.mouse-x - self.pressed-x));
                                         }
                                     }
-                                    if root.marked-count > 0 : VerticalLayout {
-                                        alignment: center;
-                                        PrimaryButton {
-                                            danger: true;
-                                            enabled: !root.deleting && !root.scanning;
-                                            icon: Icons.trash;
-                                            text: root.deleting ? "Deleting…" : "Delete…";
-                                            clicked => { root.map-delete(false); keys.focus(); }
+                                    pointer-event(ev) => {
+                                        if (ev.kind == PointerEventKind.up && ev.button == PointerEventButton.left) {
+                                            root.layout-changed();
                                         }
+                                    }
+                                    // Back to the usual split.
+                                    double-clicked => {
+                                        root.table-width = 430px;
+                                        root.layout-changed();
                                     }
                                 }
                             }
                         }
 
                         Rectangle {
-                            horizontal-stretch: 2.2;
-                            min-width: 360px;
+                            horizontal-stretch: 1;
+                            min-width: 320px;
+                            preferred-width: 0px;
                             background: Theme.card;
                             border-radius: 10px;
                             border-width: 1px;

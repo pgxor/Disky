@@ -19,6 +19,8 @@ pub struct Settings {
     pub remember_layout: bool,
     pub sidebar_collapsed: bool,
     pub cards_hidden: bool,
+    /// The Disk Map table's width in logical pixels (dragged with the handle).
+    pub table_width: i32,
 
     // Scanning
     /// 0 automatic (NTFS file table, else walk), 1 always walk folders.
@@ -103,6 +105,7 @@ impl Default for Settings {
             remember_layout: true,
             sidebar_collapsed: false,
             cards_hidden: false,
+            table_width: TABLE_WIDTH,
             scan_method: 0,
             spill: true,
             spill_dir: String::new(),
@@ -216,6 +219,7 @@ impl Settings {
             "threads" => &mut self.threads,
             "map_mode" => &mut self.map_mode,
             "map_depth" => &mut self.map_depth,
+            "table_width" => &mut self.table_width,
             "max_tiles" => &mut self.max_tiles,
             "min_area" => &mut self.min_area,
             "tile_gap" => &mut self.tile_gap,
@@ -279,6 +283,7 @@ impl Settings {
         self.junk_select = self.junk_select.clamp(0, 2);
         self.size_units = self.size_units.clamp(0, 2);
         self.theme = self.theme.clamp(0, 2);
+        self.table_width = self.table_width.clamp(TABLE_WIDTH_MIN, TABLE_WIDTH_MAX);
         for key in [
             "threads",
             "map_depth",
@@ -394,7 +399,13 @@ const FLAGS: [&str; 15] = [
     "bin_badge",
     "live_updates",
 ];
-const INTS: [&str; 30] = [
+/// The Disk Map table's default width in logical pixels, and its limits.
+pub const TABLE_WIDTH: i32 = 430;
+pub const TABLE_WIDTH_MIN: i32 = 240;
+pub const TABLE_WIDTH_MAX: i32 = 3000;
+
+const INTS: [&str; 31] = [
+    "table_width",
     "start_page",
     "scan_method",
     "threads",

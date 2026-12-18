@@ -67,7 +67,7 @@ The workspace has two crates.
 **`ui/app.slint`** contains the whole interface: structs, an `Icons` global of SVG path strings, components, and `AppWindow`.
 - Rust and the UI communicate through `in` properties (models of `RowItem`, `TileItem` and so on) and callbacks.
 - `map-area` must stay outside any `if` block, because the root's `map-width`/`map-height` out-properties bind to it.
-- Layout toggles: `sidebar-collapsed`, `cards-hidden`, and `map-full`. The F, F11 and Esc keys are handled in the `keys` FocusScope.
+- Layout toggles: `sidebar-collapsed`, `cards-hidden`, and `map-full`. `table-width` is the table's preferred width (the map stretches into the rest), set by dragging the handle between them and saved as the `table_width` setting. Don't bind a size to `panes.width`: that makes a layout binding loop; the drag handler reads widths only inside the callback. The F, F11 and Esc keys are handled in the `keys` FocusScope.
 
 **`src/main.rs`** keeps all state in a `thread_local! APP: RefCell<App>`, accessed through `with_app`.
 - `start_scan` runs on a worker thread and chooses MFT or walk. It spills the tree to disk, then hands it back with `upgrade_in_event_loop`.
